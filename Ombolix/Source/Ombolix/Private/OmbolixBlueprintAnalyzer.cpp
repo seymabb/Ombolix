@@ -17,7 +17,9 @@ namespace
 	void TraverseTickExecutionChain(
 		const UEdGraphNode* TickEventNode,
 		const FString& GraphName,
-		const FAssetData& AssetData,
+		const FString& AssetName,
+		const FString& AssetPath,
+		FName PackageName,
 		TArray<FOmbolixAuditFinding>& OutFindings)
 	{
 		TSet<const UEdGraphNode*> Visited;
@@ -45,11 +47,11 @@ namespace
 					FOmbolixAuditFinding F;
 					F.Severity = EOmbolixAuditSeverity::Critical;
 					F.Category = TEXT("Blueprint Tick Cast");
-					F.AssetPath = AssetData.GetObjectPathString();
-					F.PackageName = AssetData.PackageName;
+					F.AssetPath = AssetPath;
+					F.PackageName = PackageName;
 					F.Summary = FString::Printf(
 						TEXT("%s [%s]: Event Tick zincirinde 'Cast To %s' dugumu tespit edildi."),
-						*AssetData.AssetName.ToString(), *GraphName, *TargetClass);
+						*AssetName, *GraphName, *TargetClass);
 					F.RecommendedFix = TEXT("Referansi BeginPlay'de onbellege al veya Blueprint Interface kullan.");
 					OutFindings.Add(MoveTemp(F));
 				}
@@ -62,11 +64,11 @@ namespace
 						FOmbolixAuditFinding F;
 						F.Severity = EOmbolixAuditSeverity::Critical;
 						F.Category = TEXT("Blueprint Tick Query");
-						F.AssetPath = AssetData.GetObjectPathString();
-						F.PackageName = AssetData.PackageName;
+						F.AssetPath = AssetPath;
+						F.PackageName = PackageName;
 						F.Summary = FString::Printf(
 							TEXT("%s [%s]: Event Tick zincirinde '%s' cagrisi tespit edildi (O(N) her kare)."),
-							*AssetData.AssetName.ToString(), *GraphName, *FuncName.ToString());
+							*AssetName, *GraphName, *FuncName.ToString());
 						F.RecommendedFix = TEXT("Aktor listesini BeginPlay/event-driven veya Subsystem uzerinde onbellege al.");
 						OutFindings.Add(MoveTemp(F));
 					}
@@ -102,64 +104,7 @@ namespace
 	void InspectSingleBlueprint(const FAssetData& AssetData, TArray<FOmbolixAuditFinding>& OutFindings)
 	{
 		UBlueprint* BP = Cast<UBlueprint>(AssetData.GetAsset());
-		if (!IsValid(BP))
-		{
-			return;
-		}
-
-		TArray<UEdGraph*> AllGraphs;
-		AllGraphs.Append(BP->UbergraphPages);
-		AllGraphs.Append(BP->FunctionGraphs);
-
-		int32 TotalNodes = 0;
-		int32 TotalDynamicCasts = 0;
-
-		for (UEdGraph* Graph : AllGraphs)
-		{
-			if (!IsValid(Graph))
-			{
-				continue;
-			}
-
-			const FString GraphName = Graph->GetName();
-			TotalNodes += Graph->Nodes.Num();
-
-			for (const UEdGraphNode* Node : Graph->Nodes)
-			{
-				if (!IsValid(Node))
-				{
-					continue;
-				}
-
-				if (Cast<UK2Node_DynamicCast>(Node) != nullptr)
-				{
-					++TotalDynamicCasts;
-				}
-
-				if (const UK2Node_Event* EventNode = Cast<UK2Node_Event>(Node))
-				{
-					const FName EventName = EventNode->EventReference.GetMemberName();
-					if (EventName == FName(TEXT("ReceiveTick")))
-					{
-						TraverseTickExecutionChain(EventNode, GraphName, AssetData, OutFindings);
-					}
-				}
-			}
-		}
-
-		if (TotalNodes >= 150 || TotalDynamicCasts >= 5)
-		{
-			FOmbolixAuditFinding F;
-			F.Severity = EOmbolixAuditSeverity::Warning;
-			F.Category = TEXT("Blueprint Complexity");
-			F.AssetPath = AssetData.GetObjectPathString();
-			F.PackageName = AssetData.PackageName;
-			F.Summary = FString::Printf(
-				TEXT("%s: Yuksek karmasiklik/bagimlilik (%d dugum, %d DynamicCast)."),
-				*AssetData.AssetName.ToString(), TotalNodes, TotalDynamicCasts);
-			F.RecommendedFix = TEXT("Hard Reference ureten Cast dugumlerini Interface veya C++ taban sinifina tasi.");
-			OutFindings.Add(MoveTemp(F));
-		}
+		FOmbolixBlueprintAnalyzer::AuditBlueprintObject(BP, OutFindings, AssetData.GetObjectPathString(), AssetData.PackageName);
 	}
 
 	TArray<FAssetData> CollectBlueprintAssets(int32 MaxBlueprintsToInspect)
@@ -197,6 +142,72 @@ namespace
 		int32 CurrentIndex = 0;
 		TArray<FOmbolixAuditFinding> Findings;
 	};
+}
+
+void FOmbolixBlueprintAnalyzer::AuditBlueprintObject(UBlueprint* BP, TArray<FOmbolixAuditFinding>& OutFindings, const FString& ObjectPathOverride, FName PackageNameOverride)
+{
+	if (!IsValid(BP))
+	{
+		return;
+	}
+
+	const FString ObjPath = ObjectPathOverride.IsEmpty() ? BP->GetPathName() : ObjectPathOverride;
+	const FName PkgName = PackageNameOverride.IsNone() ? BP->GetOutermost()->GetFName() : PackageNameOverride;
+	const FString AssetName = BP->GetName();
+
+	TArray<UEdGraph*> AllGraphs;
+	AllGraphs.Append(BP->UbergraphPages);
+	AllGraphs.Append(BP->FunctionGraphs);
+
+	int32 TotalNodes = 0;
+	int32 TotalDynamicCasts = 0;
+
+	for (UEdGraph* Graph : AllGraphs)
+	{
+		if (!IsValid(Graph))
+		{
+			continue;
+		}
+
+		const FString GraphName = Graph->GetName();
+		TotalNodes += Graph->Nodes.Num();
+
+		for (const UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (!IsValid(Node))
+			{
+				continue;
+			}
+
+			if (Cast<UK2Node_DynamicCast>(Node) != nullptr)
+			{
+				++TotalDynamicCasts;
+			}
+
+			if (const UK2Node_Event* EventNode = Cast<UK2Node_Event>(Node))
+			{
+				const FName EventName = EventNode->EventReference.GetMemberName();
+				if (EventName == FName(TEXT("ReceiveTick")))
+				{
+					TraverseTickExecutionChain(EventNode, GraphName, AssetName, ObjPath, PkgName, OutFindings);
+				}
+			}
+		}
+	}
+
+	if (TotalNodes >= 150 || TotalDynamicCasts >= 5)
+	{
+		FOmbolixAuditFinding F;
+		F.Severity = EOmbolixAuditSeverity::Warning;
+		F.Category = TEXT("Blueprint Complexity");
+		F.AssetPath = ObjPath;
+		F.PackageName = PkgName;
+		F.Summary = FString::Printf(
+			TEXT("%s: Yuksek karmasiklik/bagimlilik (%d dugum, %d DynamicCast)."),
+			*AssetName, TotalNodes, TotalDynamicCasts);
+		F.RecommendedFix = TEXT("Hard Reference ureten Cast dugumlerini Interface veya C++ taban sinifina tasi.");
+		OutFindings.Add(MoveTemp(F));
+	}
 }
 
 TArray<FOmbolixAuditFinding> FOmbolixBlueprintAnalyzer::ScanProjectBlueprints(int32 MaxBlueprintsToInspect)

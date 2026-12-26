@@ -41,6 +41,8 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	}
 
 	const bool bFailOnCritical = FParse::Param(*Params, TEXT("FailOnCritical"));
+	int32 MaxAllowedWarnings = -1;
+	FParse::Value(*Params, TEXT("MaxAllowedWarnings="), MaxAllowedWarnings);
 
 	if (!IFileManager::Get().MakeDirectory(*OutputDir, true))
 	{
@@ -136,6 +138,13 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	{
 		UE_LOG(LogOmbolix, Error, TEXT("OMBOLIX_CI_FAIL: -FailOnCritical aktif ve %d kritik bulgu tespit edildi."),
 			Delta.Current.CriticalCount);
+		return 1;
+	}
+
+	if (MaxAllowedWarnings >= 0 && Delta.Current.WarningCount > MaxAllowedWarnings)
+	{
+		UE_LOG(LogOmbolix, Error, TEXT("OMBOLIX_CI_FAIL: -MaxAllowedWarnings=%d asildi (WarningCount=%d)."),
+			MaxAllowedWarnings, Delta.Current.WarningCount);
 		return 1;
 	}
 

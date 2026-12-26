@@ -10,11 +10,21 @@
 #include "OmbolixViewportCapture.h"
 #include "Editor.h"
 #include "Components/PointLightComponent.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
 #include "Engine/PointLight.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_DynamicCast.h"
+#include "K2Node_Event.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/Material.h"
 #include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -622,6 +632,176 @@ bool FOmbolixBenchmarkScoreAndDeltaTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(
 		TEXT("OMBOLIX_BENCHMARK_DELTA: Before=%d/100 After=%d/100 Delta=%+d SavedVRAM=%.2fMB SingleCatFloodScore=%d/100"),
 		BeforeSnap.HealthScore, AfterSnap.HealthScore, Delta.ScoreDelta, Delta.SavedVramMB, CappedScore));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressTextureOptimizeAndUndoTest,
+	"Ombolix.Stress.TextureOptimizeAndUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressTextureOptimizeAndUndoTest::RunTest(const FString& Parameters)
+{
+	UTexture2D* Tex = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+	TestNotNull(TEXT("Transient transactional UTexture2D must be created"), Tex);
+	if (!Tex)
+	{
+		return false;
+	}
+
+	Tex->Source.Init(4096, 4096, 1, 1, TSF_BGRA8);
+	Tex->LODGroup = TEXTUREGROUP_World;
+	Tex->MipGenSettings = TMGS_NoMipmaps;
+	Tex->MaxTextureSize = 0;
+
+	// 1. Positive detection: must catch BOTH 4K VRAM (Critical) AND NoMipmaps (Warning)
+	TArray<FOmbolixAuditFinding> Findings;
+	FOmbolixAssetAuditor::AuditTextureObject(Tex, Findings);
+
+	bool bCaughtVramCritical = false;
+	bool bCaughtNoMipmaps = false;
+	for (const FOmbolixAuditFinding& F : Findings)
+	{
+		if (F.Category.Equals(TEXT("Texture VRAM")) && F.Severity == EOmbolixAuditSeverity::Critical)
+		{
+			bCaughtVramCritical = true;
+		}
+		if (F.Category.Equals(TEXT("Texture Mipmaps")) && F.Severity == EOmbolixAuditSeverity::Warning)
+		{
+			bCaughtNoMipmaps = true;
+		}
+	}
+
+	TestTrue(TEXT("Auditor must catch 4096x4096 VRAM Critical finding"), bCaughtVramCritical);
+	TestTrue(TEXT("Auditor must catch TMGS_NoMipmaps Warning finding"), bCaughtNoMipmaps);
+
+	// 2. Batch optimize to 1024 inside single FScopedTransaction
+	const FOmbolixBatchOptimizeResult BatchRes = FOmbolixAssetAuditor::BatchOptimizeTextureObjects({ Tex }, 1024);
+	TestTrue(TEXT("BatchOptimizeTextureObjects must succeed"), BatchRes.bSuccess);
+	TestEqual(TEXT("BatchOptimizeTextureObjects must optimize 1 texture"), BatchRes.OptimizedCount, 1);
+	TestEqual(TEXT("MaxTextureSize must be 1024 after BatchOptimize"), Tex->MaxTextureSize, 1024);
+
+	// 3. Real UndoTransaction verification
+	const bool bHasEditorTrans = (GEditor != nullptr && GEditor->Trans != nullptr);
+	bool bUndoReturned = false;
+	if (bHasEditorTrans)
+	{
+		bUndoReturned = GEditor->UndoTransaction(false);
+		TestTrue(TEXT("GEditor->UndoTransaction must succeed when Trans buffer is active"), bUndoReturned);
+		TestEqual(TEXT("MaxTextureSize must revert to 0 after UndoTransaction"), Tex->MaxTextureSize, 0);
+	}
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_STRESS_TEX_UNDO: VramCrit=%d NoMipWarn=%d OptMaxSize=1024 HasTrans=%d UndoOk=%d AfterUndoMaxSize=%d"),
+		bCaughtVramCritical ? 1 : 0, bCaughtNoMipmaps ? 1 : 0, bHasEditorTrans ? 1 : 0, bUndoReturned ? 1 : 0, Tex->MaxTextureSize));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressBlueprintTickAntiPatternTest,
+	"Ombolix.Stress.BlueprintTickAntiPatternDetection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressBlueprintTickAntiPatternTest::RunTest(const FString& Parameters)
+{
+	UBlueprint* BP = NewObject<UBlueprint>(GetTransientPackage(), NAME_None, RF_Transient);
+	UEdGraph* EventGraph = NewObject<UEdGraph>(BP, FName(TEXT("EventGraph")), RF_Transient);
+	TestNotNull(TEXT("Transient UBlueprint and UEdGraph must be created"), EventGraph);
+	if (!BP || !EventGraph)
+	{
+		return false;
+	}
+
+	BP->UbergraphPages.Add(EventGraph);
+
+	// Node 1: Event ReceiveTick
+	UK2Node_Event* TickNode = NewObject<UK2Node_Event>(EventGraph, NAME_None, RF_Transient);
+	TickNode->EventReference.SetExternalMember(FName(TEXT("ReceiveTick")), AActor::StaticClass());
+	UEdGraphPin* TickExecOut = TickNode->CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, UEdGraphSchema_K2::PN_Then);
+	EventGraph->Nodes.Add(TickNode);
+
+	// Node 2: UK2Node_DynamicCast wired to Event Tick
+	UK2Node_DynamicCast* CastNode = NewObject<UK2Node_DynamicCast>(EventGraph, NAME_None, RF_Transient);
+	CastNode->TargetType = AActor::StaticClass();
+	UEdGraphPin* CastExecIn = CastNode->CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Exec, UEdGraphSchema_K2::PN_Execute);
+	UEdGraphPin* CastExecOut = CastNode->CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, UEdGraphSchema_K2::PN_Then);
+	EventGraph->Nodes.Add(CastNode);
+
+	// Node 3: GetAllActorsOfClass wired after CastNode
+	UK2Node_CallFunction* QueryNode = NewObject<UK2Node_CallFunction>(EventGraph, NAME_None, RF_Transient);
+	QueryNode->FunctionReference.SetExternalMember(FName(TEXT("GetAllActorsOfClass")), UGameplayStatics::StaticClass());
+	UEdGraphPin* QueryExecIn = QueryNode->CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Exec, UEdGraphSchema_K2::PN_Execute);
+	EventGraph->Nodes.Add(QueryNode);
+
+	// Wire exec chain: ReceiveTick -> DynamicCast -> GetAllActorsOfClass
+	TickExecOut->MakeLinkTo(CastExecIn);
+	CastExecOut->MakeLinkTo(QueryExecIn);
+
+	TArray<FOmbolixAuditFinding> Findings;
+	FOmbolixBlueprintAnalyzer::AuditBlueprintObject(BP, Findings);
+
+	bool bCaughtTickCastCrit = false;
+	bool bCaughtTickQueryCrit = false;
+	for (const FOmbolixAuditFinding& F : Findings)
+	{
+		if (F.Category.Equals(TEXT("Blueprint Tick Cast")) && F.Severity == EOmbolixAuditSeverity::Critical)
+		{
+			bCaughtTickCastCrit = true;
+		}
+		if (F.Category.Equals(TEXT("Blueprint Tick Query")) && F.Severity == EOmbolixAuditSeverity::Critical)
+		{
+			bCaughtTickQueryCrit = true;
+		}
+	}
+
+	TestTrue(TEXT("BlueprintAnalyzer must catch Event Tick -> DynamicCast as Critical"), bCaughtTickCastCrit);
+	TestTrue(TEXT("BlueprintAnalyzer must catch Event Tick -> GetAllActorsOfClass as Critical"), bCaughtTickQueryCrit);
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_STRESS_BP_TICK: CaughtTickCastCrit=%d CaughtTickQueryCrit=%d TotalFindings=%d"),
+		bCaughtTickCastCrit ? 1 : 0, bCaughtTickQueryCrit ? 1 : 0, Findings.Num()));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressMaterialOverdrawTest,
+	"Ombolix.Stress.MaterialOverdrawDetection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressMaterialOverdrawTest::RunTest(const FString& Parameters)
+{
+	UMaterial* Mat = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestNotNull(TEXT("Transient UMaterial must be created"), Mat);
+	if (!Mat)
+	{
+		return false;
+	}
+
+	Mat->BlendMode = BLEND_Translucent;
+	Mat->TwoSided = 1;
+
+	TArray<FOmbolixAuditFinding> Findings;
+	FOmbolixAssetAuditor::AuditMaterialObject(Mat, Findings);
+
+	bool bCaughtOverdraw = false;
+	for (const FOmbolixAuditFinding& F : Findings)
+	{
+		if (F.Category.Equals(TEXT("Material")) && F.Summary.Contains(TEXT("BLEND_Translucent + TwoSided")))
+		{
+			bCaughtOverdraw = true;
+			break;
+		}
+	}
+
+	TestTrue(TEXT("AssetAuditor must catch BLEND_Translucent + TwoSided overdraw on UMaterial"), bCaughtOverdraw);
+	AddInfo(FString::Printf(TEXT("OMBOLIX_STRESS_MAT_OVERDRAW: CaughtOverdraw=%d TotalFindings=%d"),
+		bCaughtOverdraw ? 1 : 0, Findings.Num()));
 
 	return true;
 }

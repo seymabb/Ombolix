@@ -55,79 +55,7 @@ namespace
 		if (ClassPath == UTexture2D::StaticClass()->GetClassPathName())
 		{
 			UTexture2D* Tex = Cast<UTexture2D>(AssetData.GetAsset());
-			if (!IsValid(Tex))
-			{
-				return;
-			}
-
-			int32 OrigX = Tex->GetSizeX();
-			int32 OrigY = Tex->GetSizeY();
-			if (OrigX <= 0 || OrigY <= 0)
-			{
-				OrigX = Tex->Source.GetSizeX();
-				OrigY = Tex->Source.GetSizeY();
-			}
-			if (OrigX <= 0 || OrigY <= 0)
-			{
-				return;
-			}
-
-			int32 EffX = OrigX;
-			int32 EffY = OrigY;
-			if (Tex->MaxTextureSize > 0)
-			{
-				const int32 MaxDim = FMath::Max(OrigX, OrigY);
-				if (MaxDim > Tex->MaxTextureSize)
-				{
-					const float Scale = static_cast<float>(Tex->MaxTextureSize) / static_cast<float>(MaxDim);
-					EffX = FMath::Max(1, FMath::RoundToInt(OrigX * Scale));
-					EffY = FMath::Max(1, FMath::RoundToInt(OrigY * Scale));
-				}
-			}
-
-			const int32 EffMaxDim = FMath::Max(EffX, EffY);
-			const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
-			const EPixelFormat PixelFmt = Tex->GetPixelFormat();
-			const float CurrentMB = EstimateTextureMemoryMB(EffX, EffY, PixelFmt, bHasMips);
-			const FString ObjPath = AssetData.GetObjectPathString();
-
-			if (EffMaxDim >= 2048)
-			{
-				const int32 TargetMax = (EffMaxDim >= 4096) ? 2048 : 1024;
-				const float Ratio = static_cast<float>(TargetMax) / static_cast<float>(EffMaxDim);
-				const int32 NewX = FMath::Max(1, FMath::RoundToInt(EffX * Ratio));
-				const int32 NewY = FMath::Max(1, FMath::RoundToInt(EffY * Ratio));
-				const float NewMB = EstimateTextureMemoryMB(NewX, NewY, PixelFmt, bHasMips);
-				const float SavingsMB = FMath::Max(0.0f, CurrentMB - NewMB);
-
-				FOmbolixAuditFinding F;
-				F.Severity = (EffMaxDim >= 4096) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
-				F.Category = TEXT("Texture VRAM");
-				F.AssetPath = ObjPath;
-				F.PackageName = AssetData.PackageName;
-				F.EstimatedSavingsMB = SavingsMB;
-				F.bCanAutoOptimizeTexture = true;
-				F.TargetMaxTextureSize = TargetMax;
-				F.Summary = FString::Printf(
-					TEXT("%s (%dx%d, ~%.2f MB) -> MaxTextureSize %d onerilir (~%.2f MB tasarruf)"),
-					*AssetData.AssetName.ToString(), EffX, EffY, CurrentMB, TargetMax, SavingsMB);
-				F.RecommendedFix = FString::Printf(TEXT("MaxTextureSize degerini %d yap (LODGroup korunur)."), TargetMax);
-				OutFindings.Add(MoveTemp(F));
-			}
-
-			if (!bHasMips && Tex->LODGroup != TEXTUREGROUP_UI && EffMaxDim >= 512)
-			{
-				FOmbolixAuditFinding F;
-				F.Severity = EOmbolixAuditSeverity::Warning;
-				F.Category = TEXT("Texture Mipmaps");
-				F.AssetPath = ObjPath;
-				F.PackageName = AssetData.PackageName;
-				F.Summary = FString::Printf(
-					TEXT("%s (%dx%d): Dunya dokusunda TMGS_NoMipmaps aktif (streaming/aliasing riski)."),
-					*AssetData.AssetName.ToString(), EffX, EffY);
-				F.RecommendedFix = TEXT("MipGenSettings degerini TMGS_FromTextureGroup olarak degistir.");
-				OutFindings.Add(MoveTemp(F));
-			}
+			FOmbolixAssetAuditor::AuditTextureObject(Tex, OutFindings, AssetData.GetObjectPathString(), AssetData.PackageName);
 			return;
 		}
 
@@ -168,50 +96,7 @@ namespace
 		if (ClassPath == UMaterial::StaticClass()->GetClassPathName())
 		{
 			UMaterial* Mat = Cast<UMaterial>(AssetData.GetAsset());
-			if (!IsValid(Mat))
-			{
-				return;
-			}
-
-			const auto Expressions = Mat->GetExpressions();
-			const int32 ExprCount = Expressions.Num();
-			int32 TextureSampleCount = 0;
-			for (const UMaterialExpression* Expr : Expressions)
-			{
-				if (Cast<UMaterialExpressionTextureSample>(Expr) != nullptr)
-				{
-					++TextureSampleCount;
-				}
-			}
-
-			const FString ObjPath = AssetData.GetObjectPathString();
-			if (ExprCount > 80 || TextureSampleCount >= 12)
-			{
-				FOmbolixAuditFinding F;
-				F.Severity = (ExprCount > 160 || TextureSampleCount >= 16) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
-				F.Category = TEXT("Material");
-				F.AssetPath = ObjPath;
-				F.PackageName = AssetData.PackageName;
-				F.Summary = FString::Printf(
-					TEXT("%s: Yuksek shader karmasikligi (%d ifade, %d TextureSample)."),
-					*AssetData.AssetName.ToString(), ExprCount, TextureSampleCount);
-				F.RecommendedFix = TEXT("Doku kanallarini paketle (ORM), shared sampler kullan ve gereksiz ifadeleri sadelestir.");
-				OutFindings.Add(MoveTemp(F));
-			}
-
-			if (Mat->GetBlendMode() == BLEND_Translucent && Mat->IsTwoSided())
-			{
-				FOmbolixAuditFinding F;
-				F.Severity = EOmbolixAuditSeverity::Warning;
-				F.Category = TEXT("Material");
-				F.AssetPath = ObjPath;
-				F.PackageName = AssetData.PackageName;
-				F.Summary = FString::Printf(
-					TEXT("%s: BLEND_Translucent + TwoSided aktif (yuksek overdraw maliyeti)."),
-					*AssetData.AssetName.ToString());
-				F.RecommendedFix = TEXT("Mumkunse Masked blend mode kullan veya TwoSided secenegini kapat.");
-				OutFindings.Add(MoveTemp(F));
-			}
+			FOmbolixAssetAuditor::AuditMaterialObject(Mat, OutFindings, AssetData.GetObjectPathString(), AssetData.PackageName);
 		}
 	}
 
@@ -475,6 +360,200 @@ FOmbolixBatchOptimizeResult FOmbolixAssetAuditor::BatchOptimizeTextures(const TA
 			const int32 OrigMax = FMath::Max(FMath::Max(Tex->GetSizeX(), Tex->Source.GetSizeX()), FMath::Max(Tex->GetSizeY(), Tex->Source.GetSizeY()));
 			const int32 OldEff = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
 			if (OldEff > ClampedTarget)
+			{
+				ValidTextures.Add(Tex);
+			}
+		}
+	}
+
+	if (ValidTextures.Num() == 0)
+	{
+		Res.bSuccess = true;
+		Res.Message = FString::Printf(TEXT("Hedef %dpx uzerinde optimize edilecek doku bulunamadi."), ClampedTarget);
+		return Res;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("Ombolix", "BatchOptimizeTextures", "Ombolix: Batch Optimize Textures"));
+	for (UTexture2D* Tex : ValidTextures)
+	{
+		const int32 OrigX = FMath::Max(Tex->GetSizeX(), Tex->Source.GetSizeX());
+		const int32 OrigY = FMath::Max(Tex->GetSizeY(), Tex->Source.GetSizeY());
+		const int32 OrigMax = FMath::Max(OrigX, OrigY);
+		const int32 OldEffMax = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
+		const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
+		const EPixelFormat PixelFmt = Tex->GetPixelFormat();
+		const float OldScale = (OrigMax > 0) ? (static_cast<float>(OldEffMax) / static_cast<float>(OrigMax)) : 1.0f;
+		const float NewScale = (OrigMax > 0) ? (static_cast<float>(ClampedTarget) / static_cast<float>(OrigMax)) : 1.0f;
+		const float OldMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale), PixelFmt, bHasMips);
+		const float NewMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale), PixelFmt, bHasMips);
+
+		const TextureGroup PreservedLODGroup = Tex->LODGroup;
+		Tex->Modify();
+		Tex->MaxTextureSize = ClampedTarget;
+		Tex->LODGroup = PreservedLODGroup;
+		Tex->PostEditChange();
+		Tex->MarkPackageDirty();
+
+		++Res.OptimizedCount;
+		Res.TotalEstimatedSavingsMB += FMath::Max(0.0f, OldMB - NewMB);
+	}
+
+	Res.bSuccess = true;
+	Res.Message = FString::Printf(
+		TEXT("%d doku tek islemde %dpx sinirina optimize edildi (Toplam tahmini tasarruf: ~%.2f MB) [Tek Ctrl+Z ile geri alinabilir]."),
+		Res.OptimizedCount, ClampedTarget, Res.TotalEstimatedSavingsMB);
+	UE_LOG(LogOmbolix, Log, TEXT("%s"), *Res.Message);
+	return Res;
+}
+
+void FOmbolixAssetAuditor::AuditTextureObject(UTexture2D* Tex, TArray<FOmbolixAuditFinding>& OutFindings, const FString& ObjectPathOverride, FName PackageNameOverride)
+{
+	if (!IsValid(Tex))
+	{
+		return;
+	}
+
+	int32 OrigX = Tex->GetSizeX();
+	int32 OrigY = Tex->GetSizeY();
+	if (OrigX <= 0 || OrigY <= 0)
+	{
+		OrigX = Tex->Source.GetSizeX();
+		OrigY = Tex->Source.GetSizeY();
+	}
+	if (OrigX <= 0 || OrigY <= 0)
+	{
+		return;
+	}
+
+	int32 EffX = OrigX;
+	int32 EffY = OrigY;
+	if (Tex->MaxTextureSize > 0)
+	{
+		const int32 MaxDim = FMath::Max(OrigX, OrigY);
+		if (MaxDim > Tex->MaxTextureSize)
+		{
+			const float Scale = static_cast<float>(Tex->MaxTextureSize) / static_cast<float>(MaxDim);
+			EffX = FMath::Max(1, FMath::RoundToInt(OrigX * Scale));
+			EffY = FMath::Max(1, FMath::RoundToInt(OrigY * Scale));
+		}
+	}
+
+	const int32 EffMaxDim = FMath::Max(EffX, EffY);
+	const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
+	const EPixelFormat PixelFmt = Tex->GetPixelFormat();
+	const float CurrentMB = EstimateTextureMemoryMB(EffX, EffY, PixelFmt, bHasMips);
+	const FString ObjPath = ObjectPathOverride.IsEmpty() ? Tex->GetPathName() : ObjectPathOverride;
+	const FName PkgName = PackageNameOverride.IsNone() ? Tex->GetOutermost()->GetFName() : PackageNameOverride;
+	const FString AssetName = Tex->GetName();
+
+	if (EffMaxDim >= 2048)
+	{
+		const int32 TargetMax = (EffMaxDim >= 4096) ? 2048 : 1024;
+		const float Ratio = static_cast<float>(TargetMax) / static_cast<float>(EffMaxDim);
+		const int32 NewX = FMath::Max(1, FMath::RoundToInt(EffX * Ratio));
+		const int32 NewY = FMath::Max(1, FMath::RoundToInt(EffY * Ratio));
+		const float NewMB = EstimateTextureMemoryMB(NewX, NewY, PixelFmt, bHasMips);
+		const float SavingsMB = FMath::Max(0.0f, CurrentMB - NewMB);
+
+		FOmbolixAuditFinding F;
+		F.Severity = (EffMaxDim >= 4096) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
+		F.Category = TEXT("Texture VRAM");
+		F.AssetPath = ObjPath;
+		F.PackageName = PkgName;
+		F.EstimatedSavingsMB = SavingsMB;
+		F.bCanAutoOptimizeTexture = true;
+		F.TargetMaxTextureSize = TargetMax;
+		F.Summary = FString::Printf(
+			TEXT("%s (%dx%d, ~%.2f MB) -> MaxTextureSize %d onerilir (~%.2f MB tasarruf)"),
+			*AssetName, EffX, EffY, CurrentMB, TargetMax, SavingsMB);
+		F.RecommendedFix = FString::Printf(TEXT("MaxTextureSize degerini %d yap (LODGroup korunur)."), TargetMax);
+		OutFindings.Add(MoveTemp(F));
+	}
+
+	if (!bHasMips && Tex->LODGroup != TEXTUREGROUP_UI && EffMaxDim >= 512)
+	{
+		FOmbolixAuditFinding F;
+		F.Severity = EOmbolixAuditSeverity::Warning;
+		F.Category = TEXT("Texture Mipmaps");
+		F.AssetPath = ObjPath;
+		F.PackageName = PkgName;
+		F.Summary = FString::Printf(
+			TEXT("%s (%dx%d): Dunya dokusunda TMGS_NoMipmaps aktif (streaming/aliasing riski)."),
+			*AssetName, EffX, EffY);
+		F.RecommendedFix = TEXT("MipGenSettings degerini TMGS_FromTextureGroup olarak degistir.");
+		OutFindings.Add(MoveTemp(F));
+	}
+}
+
+void FOmbolixAssetAuditor::AuditMaterialObject(UMaterial* Mat, TArray<FOmbolixAuditFinding>& OutFindings, const FString& ObjectPathOverride, FName PackageNameOverride)
+{
+	if (!IsValid(Mat))
+	{
+		return;
+	}
+
+	const auto Expressions = Mat->GetExpressions();
+	const int32 ExprCount = Expressions.Num();
+	int32 TextureSampleCount = 0;
+	for (const UMaterialExpression* Expr : Expressions)
+	{
+		if (Cast<UMaterialExpressionTextureSample>(Expr) != nullptr)
+		{
+			++TextureSampleCount;
+		}
+	}
+
+	const FString ObjPath = ObjectPathOverride.IsEmpty() ? Mat->GetPathName() : ObjectPathOverride;
+	const FName PkgName = PackageNameOverride.IsNone() ? Mat->GetOutermost()->GetFName() : PackageNameOverride;
+	const FString AssetName = Mat->GetName();
+
+	if (ExprCount > 80 || TextureSampleCount >= 12)
+	{
+		FOmbolixAuditFinding F;
+		F.Severity = (ExprCount > 160 || TextureSampleCount >= 16) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
+		F.Category = TEXT("Material");
+		F.AssetPath = ObjPath;
+		F.PackageName = PkgName;
+		F.Summary = FString::Printf(
+			TEXT("%s: Yuksek shader karmasikligi (%d ifade, %d TextureSample)."),
+			*AssetName, ExprCount, TextureSampleCount);
+		F.RecommendedFix = TEXT("Doku kanallarini paketle (ORM), shared sampler kullan ve gereksiz ifadeleri sadelestir.");
+		OutFindings.Add(MoveTemp(F));
+	}
+
+	if (Mat->GetBlendMode() == BLEND_Translucent && Mat->IsTwoSided())
+	{
+		FOmbolixAuditFinding F;
+		F.Severity = EOmbolixAuditSeverity::Warning;
+		F.Category = TEXT("Material");
+		F.AssetPath = ObjPath;
+		F.PackageName = PkgName;
+		F.Summary = FString::Printf(
+			TEXT("%s: BLEND_Translucent + TwoSided aktif (yuksek overdraw maliyeti)."),
+			*AssetName);
+		F.RecommendedFix = TEXT("Mumkunse Masked blend mode kullan veya TwoSided secenegini kapat.");
+		OutFindings.Add(MoveTemp(F));
+	}
+}
+
+FOmbolixBatchOptimizeResult FOmbolixAssetAuditor::BatchOptimizeTextureObjects(const TArray<UTexture2D*>& Textures, int32 TargetMaxSize)
+{
+	FOmbolixBatchOptimizeResult Res;
+	if (!IsInGameThread())
+	{
+		Res.Message = TEXT("BatchOptimizeTextureObjects yalnizca GameThread uzerinde calistirilabilir.");
+		return Res;
+	}
+
+	const int32 ClampedTarget = FMath::Clamp(TargetMaxSize, 256, 4096);
+	TArray<UTexture2D*> ValidTextures;
+	for (UTexture2D* Tex : Textures)
+	{
+		if (IsValid(Tex))
+		{
+			const int32 OrigMax = FMath::Max(FMath::Max(Tex->GetSizeX(), Tex->GetSizeY()), FMath::Max(Tex->Source.GetSizeX(), Tex->Source.GetSizeY()));
+			const int32 OldEffMax = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
+			if (OrigMax > 0 && OldEffMax > ClampedTarget)
 			{
 				ValidTextures.Add(Tex);
 			}

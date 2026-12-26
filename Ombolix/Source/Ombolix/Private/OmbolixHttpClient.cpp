@@ -1,6 +1,7 @@
 #include "OmbolixHttpClient.h"
 #include "Ombolix.h"
 #include "OmbolixSettings.h"
+#include "Async/Async.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -47,11 +48,27 @@ void FOmbolixHttpClient::SendChatRequest(
 	Request->OnProcessRequestComplete().BindLambda(
 		[OnComplete, EndpointUrl](FHttpRequestPtr Req, FHttpResponsePtr Res, bool bConnected)
 		{
+			auto DispatchResult = [OnComplete](FString Reply, FString Model, bool bSuccess, FString ProposedActionJson)
+			{
+				if (IsInGameThread())
+				{
+					OnComplete.ExecuteIfBound(Reply, Model, bSuccess, ProposedActionJson);
+				}
+				else
+				{
+					AsyncTask(ENamedThreads::GameThread,
+						[OnComplete, Reply = MoveTemp(Reply), Model = MoveTemp(Model), bSuccess, ProposedActionJson = MoveTemp(ProposedActionJson)]()
+						{
+							OnComplete.ExecuteIfBound(Reply, Model, bSuccess, ProposedActionJson);
+						});
+				}
+			};
+
 			if (!bConnected || !Res.IsValid())
 			{
 				UE_LOG(LogOmbolix, Warning, TEXT("HTTP connection failed for Ombolix chat request (%s)."), *EndpointUrl);
 				const FString ErrMsg = FString::Printf(TEXT("Backend sunucusuna baglanilamadi (%s). Lokal FastAPI sunucusunun calistigindan emin olun."), *EndpointUrl);
-				OnComplete.ExecuteIfBound(ErrMsg, TEXT("Offline"), false, FString());
+				DispatchResult(ErrMsg, TEXT("Offline"), false, FString());
 				return;
 			}
 
@@ -59,7 +76,7 @@ void FOmbolixHttpClient::SendChatRequest(
 			{
 				UE_LOG(LogOmbolix, Warning, TEXT("Ombolix backend returned HTTP %d."), Res->GetResponseCode());
 				const FString ErrMsg = FString::Printf(TEXT("Sunucu hatasi (%d): %s"), Res->GetResponseCode(), *Res->GetContentAsString());
-				OnComplete.ExecuteIfBound(ErrMsg, TEXT("Error"), false, FString());
+				DispatchResult(ErrMsg, TEXT("Error"), false, FString());
 				return;
 			}
 
@@ -77,7 +94,7 @@ void FOmbolixHttpClient::SendChatRequest(
 				if (!bHasReply)
 				{
 					UE_LOG(LogOmbolix, Warning, TEXT("Ombolix backend JSON response missing 'reply' field."));
-					OnComplete.ExecuteIfBound(TEXT("Sunucu yanitinda 'reply' alani bulunamadi."), TEXT("SchemaError"), false, FString());
+					DispatchResult(TEXT("Sunucu yanitinda 'reply' alani bulunamadi."), TEXT("SchemaError"), false, FString());
 					return;
 				}
 
@@ -89,12 +106,12 @@ void FOmbolixHttpClient::SendChatRequest(
 					FJsonSerializer::Serialize(ProposedObj->ToSharedRef(), ActionWriter);
 				}
 
-				OnComplete.ExecuteIfBound(Reply, Model, true, ProposedActionJson);
+				DispatchResult(MoveTemp(Reply), MoveTemp(Model), true, MoveTemp(ProposedActionJson));
 			}
 			else
 			{
 				UE_LOG(LogOmbolix, Warning, TEXT("Failed to deserialize Ombolix backend JSON response."));
-				OnComplete.ExecuteIfBound(TEXT("Sunucudan gelen JSON yaniti okunamadi."), TEXT("ParseError"), false, FString());
+				DispatchResult(TEXT("Sunucudan gelen JSON yaniti okunamadi."), TEXT("ParseError"), false, FString());
 			}
 		}
 	);

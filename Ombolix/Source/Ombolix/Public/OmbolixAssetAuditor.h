@@ -43,6 +43,7 @@ struct FOmbolixBatchOptimizeResult
 DECLARE_DELEGATE_OneParam(FOnOmbolixAssetAuditComplete, const TArray<FOmbolixAuditFinding>& /*Findings*/);
 
 class UTexture2D;
+class UMaterial;
 
 class FOmbolixAssetAuditor
 {
@@ -68,8 +69,17 @@ public:
 	/** Direct UTexture2D overload sharing the exact same FScopedTransaction optimization path. */
 	static FOmbolixTextureOptimizeResult OptimizeTextureMaxSize(UTexture2D* Tex, int32 TargetMaxSize);
 
+	/** Direct UTexture2D inspection (shared by /Game scan and transient stress tests). */
+	static void AuditTextureObject(UTexture2D* Tex, TArray<FOmbolixAuditFinding>& OutFindings, const FString& ObjectPathOverride = FString(), FName PackageNameOverride = NAME_None);
+
+	/** Direct UMaterial inspection (shared by /Game scan and transient stress tests). */
+	static void AuditMaterialObject(UMaterial* Mat, TArray<FOmbolixAuditFinding>& OutFindings, const FString& ObjectPathOverride = FString(), FName PackageNameOverride = NAME_None);
+
 	/** Optimizes multiple textures inside a SINGLE FScopedTransaction (one Ctrl+Z undoes all). */
 	static FOmbolixBatchOptimizeResult BatchOptimizeTextures(const TArray<FString>& AssetPaths, int32 TargetMaxSize);
+
+	/** Direct UTexture2D* overload sharing the exact same single-FScopedTransaction batch path. */
+	static FOmbolixBatchOptimizeResult BatchOptimizeTextureObjects(const TArray<UTexture2D*>& Textures, int32 TargetMaxSize);
 
 	/** Enables Nanite on a StaticMesh inside an FScopedTransaction + Modify() + Build(). */
 	static FOmbolixTextureOptimizeResult EnableNaniteForStaticMesh(const FString& AssetPath);
