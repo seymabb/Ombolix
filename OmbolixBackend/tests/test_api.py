@@ -88,6 +88,11 @@ def test_providers_endpoint_lists_all_and_handles_missing_keys(monkeypatch):
             "params": {},
             "summary": "Outliner duzenle",
         },
+        {
+            "action": "fix_overlapping_lights",
+            "params": {"max_allowed_overlaps": 2},
+            "summary": "Cakisan isiklari optimize et",
+        },
     ],
 )
 def test_extract_proposed_action_valid_six_actions(payload):
@@ -150,3 +155,51 @@ def test_multimodal_payload_build_and_size_guard():
         json={"prompt": "test", "viewport_image_base64": "AAAA", "viewport_image_mime": "application/pdf"},
     )
     assert res_bad_mime.status_code == 422
+
+
+def test_budget_endpoint_and_cost_estimation(tmp_path, monkeypatch):
+    from budget_guard import BudgetGuard
+
+    guard = BudgetGuard(ledger_path=tmp_path / "ledger.json")
+    monkeypatch.setattr(backend_main, "budget_guard", guard)
+    monkeypatch.setenv("OMBOLIX_DAILY_BUDGET_USD", "2.5")
+
+    assert guard.estimate_cost_usd("gemini", 4000, 1000) == 0.0
+    assert guard.estimate_cost_usd("ollama", 4000, 1000) == 0.0
+    assert guard.estimate_cost_usd("claude", 4000, 1000) > 0.0
+
+    guard.record_spend("claude", 0.25)
+    res = client.get("/api/v1/budget")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["daily_budget_usd"] == 2.5
+    assert body["spent_usd"] == pytest.approx(0.25)
+    assert body["remaining_usd"] == pytest.approx(2.25)
+    assert body["request_count"] == 1
+
+
+def test_budget_exceeded_triggers_automatic_free_fallback(tmp_path, monkeypatch):
+    from budget_guard import BudgetGuard
+
+    guard = BudgetGuard(ledger_path=tmp_path / "ledger.json")
+    monkeypatch.setattr(backend_main, "budget_guard", guard)
+    monkeypatch.setenv("OMBOLIX_DAILY_BUDGET_USD", "0.01")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy-paid-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-free-key")
+    guard.record_spend("claude", 0.02)
+
+    async def fake_gemini_generate(system_prompt, user_prompt, model_override=None, image_base64=None, image_mime="image/jpeg"):
+        return "Ucretsiz Gemini fallback yaniti."
+
+    monkeypatch.setattr(backend_main.PROVIDERS["gemini"], "generate", fake_gemini_generate)
+
+    res = client.post(
+        "/api/v1/chat",
+        json={"prompt": "Kisa test", "mode": "instant", "preferred_provider": "Claude"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["fallback_used"] is True
+    assert "budget" in (body["fallback_reason"] or "").lower()
+    assert "Gemini" in body["model_used"]
+    assert body["reply"] == "Ucretsiz Gemini fallback yaniti."

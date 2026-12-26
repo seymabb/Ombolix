@@ -81,6 +81,12 @@ public:
 	/** Direct UTexture2D* overload sharing the exact same single-FScopedTransaction batch path. */
 	static FOmbolixBatchOptimizeResult BatchOptimizeTextureObjects(const TArray<UTexture2D*>& Textures, int32 TargetMaxSize);
 
+	/** Fixes TMGS_NoMipmaps -> TMGS_FromTextureGroup on non-UI world textures in a SINGLE FScopedTransaction. */
+	static int32 BatchFixTextureMipmaps(const TArray<UTexture2D*>& Textures);
+
+	/** Asset-path wrapper for BatchFixTextureMipmaps. */
+	static int32 BatchFixTextureMipmapsByPaths(const TArray<FString>& AssetPaths);
+
 	/** Enables Nanite on a StaticMesh inside an FScopedTransaction + Modify() + Build(). */
 	static FOmbolixTextureOptimizeResult EnableNaniteForStaticMesh(const FString& AssetPath);
 

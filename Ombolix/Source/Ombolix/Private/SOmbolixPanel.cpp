@@ -10,6 +10,7 @@
 #include "OmbolixReferenceGraph.h"
 #include "OmbolixReferenceGuard.h"
 #include "OmbolixReportExporter.h"
+#include "OmbolixRuntimeProfiler.h"
 #include "OmbolixSettings.h"
 #include "OmbolixViewportCapture.h"
 #include "AssetRegistry/AssetData.h"
@@ -629,7 +630,11 @@ void SOmbolixPanel::PopulateAuditFindings(const TArray<FOmbolixAuditFinding>& Fi
 	const FOmbolixBenchmarkSnapshot Snap = FOmbolixBenchmarkTracker::BuildSnapshot(Findings);
 
 	LastAuditFindings = Findings;
-	LastProjectContext = FOmbolixAssetAuditor::FormatAuditSummaryJson(Findings);
+	TArray<FOmbolixFrameSample> LiveSample;
+	LiveSample.Add(FOmbolixRuntimeProfiler::CaptureCurrentFrameSample());
+	const FString TelemetryJson = FOmbolixRuntimeProfiler::ExportSummaryJson(FOmbolixRuntimeProfiler::AnalyzeSamples(LiveSample));
+	LastProjectContext = FString::Printf(TEXT("{\"audit\":%s,\"telemetry\":%s}"),
+		*FOmbolixAssetAuditor::FormatAuditSummaryJson(Findings), *TelemetryJson);
 
 	if (AuditSummaryText.IsValid())
 	{

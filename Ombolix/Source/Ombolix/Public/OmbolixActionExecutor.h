@@ -50,4 +50,7 @@ public:
 
 	/** Write (FScopedTransaction): organizes unfoldered actors into Ombolix/Lighting, Meshes, Gameplay, Volumes. */
 	static FOmbolixActionResult OrganizeSceneOutliner();
+
+	/** Write (FScopedTransaction): disables CastShadows on excess overlapping Movable lights. */
+	static FOmbolixActionResult FixOverlappingLights(int32 MaxAllowedOverlaps = 2);
 };

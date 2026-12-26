@@ -6,6 +6,7 @@
 #include "OmbolixLevelAuditor.h"
 #include "OmbolixReferenceGraph.h"
 #include "OmbolixReportExporter.h"
+#include "OmbolixRuntimeProfiler.h"
 #include "OmbolixSettings.h"
 #include "OmbolixViewportCapture.h"
 #include "Editor.h"
@@ -802,6 +803,206 @@ bool FOmbolixStressMaterialOverdrawTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("AssetAuditor must catch BLEND_Translucent + TwoSided overdraw on UMaterial"), bCaughtOverdraw);
 	AddInfo(FString::Printf(TEXT("OMBOLIX_STRESS_MAT_OVERDRAW: CaughtOverdraw=%d TotalFindings=%d"),
 		bCaughtOverdraw ? 1 : 0, Findings.Num()));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixProfilerBottleneckAndP95Test,
+	"Ombolix.Profiler.BottleneckAndP95",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixProfilerBottleneckAndP95Test::RunTest(const FString& Parameters)
+{
+	TArray<FOmbolixFrameSample> Samples;
+	Samples.Reserve(100);
+	for (int32 i = 0; i < 100; ++i)
+	{
+		FOmbolixFrameSample S;
+		const bool bSpike = (i >= 90);
+		S.FrameTimeMs = bSpike ? 25.0f : 12.0f;
+		S.GameThreadMs = bSpike ? 7.0f : 6.0f;
+		S.RenderThreadMs = bSpike ? 6.0f : 5.0f;
+		S.GpuTimeMs = bSpike ? 24.5f : 11.5f;
+		S.Fps = 1000.0f / S.FrameTimeMs;
+		Samples.Add(S);
+	}
+
+	const FOmbolixProfileSummary Summary = FOmbolixRuntimeProfiler::AnalyzeSamples(Samples);
+	const FString SummaryJson = FOmbolixRuntimeProfiler::ExportSummaryJson(Summary);
+
+	TestEqual(TEXT("SampleCount must be 100"), Summary.SampleCount, 100);
+	TestEqual(TEXT("SpikeCount (>16.67ms) must be 10"), Summary.SpikeCount, 10);
+	TestTrue(TEXT("P95FrameMs must be ~25.0ms"), FMath::IsNearlyEqual(Summary.P95FrameMs, 25.0f, 0.1f));
+	TestEqual(TEXT("BottleneckType must be GPU"), Summary.BottleneckType, FString(TEXT("GPU")));
+	TestTrue(TEXT("ExportSummaryJson must contain bottleneck_type"), SummaryJson.Contains(TEXT("bottleneck_type")));
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_PROFILER_P95: AvgFps=%.1f P95=%.2fms Spikes=%d Bottleneck=%s"),
+		Summary.AvgFps, Summary.P95FrameMs, Summary.SpikeCount, *Summary.BottleneckType));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressMipmapFixAndUndoTest,
+	"Ombolix.Stress.MipmapFixAndUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressMipmapFixAndUndoTest::RunTest(const FString& Parameters)
+{
+	UTexture2D* Tex = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+	TestNotNull(TEXT("Transient transactional UTexture2D must be created"), Tex);
+	if (!Tex)
+	{
+		return false;
+	}
+
+	Tex->LODGroup = TEXTUREGROUP_World;
+	Tex->MipGenSettings = TMGS_NoMipmaps;
+
+	const int32 FixedCount = FOmbolixAssetAuditor::BatchFixTextureMipmaps({ Tex });
+	TestEqual(TEXT("BatchFixTextureMipmaps must fix 1 texture"), FixedCount, 1);
+	TestEqual(TEXT("MipGenSettings must become TMGS_FromTextureGroup"), Tex->MipGenSettings.GetValue(), TMGS_FromTextureGroup);
+
+	const bool bHasTrans = (GEditor != nullptr && GEditor->Trans != nullptr);
+	bool bUndoOk = false;
+	if (bHasTrans)
+	{
+		bUndoOk = GEditor->UndoTransaction(false);
+		TestTrue(TEXT("UndoTransaction must succeed for BatchFixTextureMipmaps"), bUndoOk);
+		TestEqual(TEXT("MipGenSettings must revert to TMGS_NoMipmaps after Undo"), Tex->MipGenSettings.GetValue(), TMGS_NoMipmaps);
+	}
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_STRESS_MIPMAP_UNDO: Fixed=%d HasTrans=%d UndoOk=%d RevertedToNoMipmaps=%d"),
+		FixedCount, bHasTrans ? 1 : 0, bUndoOk ? 1 : 0, (Tex->MipGenSettings == TMGS_NoMipmaps) ? 1 : 0));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressOverlappingLightsFixAndUndoTest,
+	"Ombolix.Stress.OverlappingLightsFixAndUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressOverlappingLightsFixAndUndoTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	TestNotNull(TEXT("Editor World must be available for OverlappingLightsFixAndUndo test"), World);
+	if (!World)
+	{
+		return false;
+	}
+
+	TArray<APointLight*> Lights;
+	const FVector Origin(25000.0, 25000.0, 500.0);
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient | RF_Transactional;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	for (int32 i = 0; i < 4; ++i)
+	{
+		APointLight* Light = World->SpawnActor<APointLight>(
+			APointLight::StaticClass(),
+			Origin + FVector(i * 15.0, 0.0, 0.0),
+			FRotator::ZeroRotator,
+			SpawnParams);
+		if (Light && Light->PointLightComponent)
+		{
+			Light->SetFlags(RF_Transactional);
+			Light->PointLightComponent->SetFlags(RF_Transactional);
+			Light->PointLightComponent->SetMobility(EComponentMobility::Movable);
+			Light->PointLightComponent->SetCastShadows(true);
+			Light->PointLightComponent->SetAttenuationRadius(800.0f + i * 100.0f);
+			Lights.Add(Light);
+		}
+	}
+
+	TestEqual(TEXT("4 overlapping Movable shadow-casting PointLights must spawn"), Lights.Num(), 4);
+
+	const int32 OptimizedCount = FOmbolixLevelAuditor::OptimizeOverlappingMovableLights(World, 2);
+	TestEqual(TEXT("Exactly 1 lowest-radius light should have CastShadows disabled to resolve 4-light cluster"), OptimizedCount, 1);
+	TestFalse(TEXT("Smallest-radius light CastShadows must be false"), static_cast<bool>(Lights[0]->PointLightComponent->CastShadows));
+
+	const TArray<FOmbolixAuditFinding> PostFixFindings = FOmbolixLevelAuditor::AuditWorld(World);
+	int32 RemainingOverlapFindings = 0;
+	for (const FOmbolixAuditFinding& F : PostFixFindings)
+	{
+		if (F.Category.Equals(TEXT("Lighting")))
+		{
+			++RemainingOverlapFindings;
+		}
+	}
+	TestEqual(TEXT("Zero overlapping Lighting findings should remain after fix"), RemainingOverlapFindings, 0);
+
+	const bool bHasTrans = (GEditor != nullptr && GEditor->Trans != nullptr);
+	bool bUndoOk = false;
+	if (bHasTrans)
+	{
+		bUndoOk = GEditor->UndoTransaction(false);
+		TestTrue(TEXT("UndoTransaction must succeed for OptimizeOverlappingMovableLights"), bUndoOk);
+		TestTrue(TEXT("Smallest-radius light CastShadows must revert to true after Undo"),
+			static_cast<bool>(Lights[0]->PointLightComponent->CastShadows));
+	}
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_STRESS_LIGHTS_UNDO: Optimized=%d RemainingOverlap=%d HasTrans=%d UndoOk=%d RestoredCastShadows=%d"),
+		OptimizedCount, RemainingOverlapFindings, bHasTrans ? 1 : 0, bUndoOk ? 1 : 0,
+		Lights[0]->PointLightComponent->CastShadows ? 1 : 0));
+
+	for (APointLight* Light : Lights)
+	{
+		if (IsValid(Light))
+		{
+			Light->Destroy();
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressScalePerformanceTest,
+	"Ombolix.Stress.ScalePerformance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressScalePerformanceTest::RunTest(const FString& Parameters)
+{
+	const TArray<FString> Categories = {
+		TEXT("Texture VRAM"), TEXT("Material"), TEXT("Blueprint Complexity"), TEXT("Reference Graph"), TEXT("Lighting")
+	};
+
+	TArray<FOmbolixAuditFinding> Findings;
+	Findings.Reserve(1000);
+	for (int32 i = 0; i < 1000; ++i)
+	{
+		FOmbolixAuditFinding F;
+		F.Severity = (i % 10 == 0) ? EOmbolixAuditSeverity::Critical
+			: ((i % 3 == 0) ? EOmbolixAuditSeverity::Warning : EOmbolixAuditSeverity::Info);
+		F.Category = Categories[i % Categories.Num()];
+		F.AssetPath = FString::Printf(TEXT("/Game/Stress/Asset_%04d.Asset_%04d"), i, i);
+		F.Summary = FString::Printf(TEXT("Synthetic finding #%d for 1000-item scale benchmark."), i);
+		F.EstimatedSavingsMB = (i % 5 == 0) ? 4.5f : 0.0f;
+		Findings.Add(MoveTemp(F));
+	}
+
+	const double StartSec = FPlatformTime::Seconds();
+	const FOmbolixBenchmarkSnapshot Snap = FOmbolixBenchmarkTracker::BuildSnapshot(Findings);
+	const FString SummaryJson = FOmbolixAssetAuditor::FormatAuditSummaryJson(Findings);
+	const double ElapsedMs = (FPlatformTime::Seconds() - StartSec) * 1000.0;
+
+	TestEqual(TEXT("TotalFindings must be 1000"), Snap.TotalFindings, 1000);
+	TestTrue(TEXT("1000-finding scoring + JSON summary must finish in < 100 ms"), ElapsedMs < 100.0);
+	TestFalse(TEXT("SummaryJson must be non-empty"), SummaryJson.IsEmpty());
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_STRESS_SCALE_1000: ElapsedMs=%.3f Score=%d/100 JsonLen=%d"),
+		ElapsedMs, Snap.HealthScore, SummaryJson.Len()));
 
 	return true;
 }

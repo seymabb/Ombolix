@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 from dotenv import load_dotenv
 
+from budget_guard import BudgetGuard
 from providers import (
     AnthropicProvider,
     BaseLLMProvider,
@@ -18,6 +19,7 @@ from providers import (
 load_dotenv(override=True)
 
 app = FastAPI(title="Ombolix AI Router Backend", version="0.3.0")
+budget_guard = BudgetGuard()
 
 PROVIDERS: Dict[str, BaseLLMProvider] = {
     "gemini": GeminiProvider(),
@@ -41,6 +43,7 @@ Kurallar:
    - "rename_selected_actors": params {"prefix": "Torch", "start_index": 1}
    - "duplicate_selected_actors": params {"offset": {"x": 200, "y": 0, "z": 0}, "count": 3} (count guvenlik siniri: 1..20)
    - "organize_scene_outliner": params {} (klasorsuz aktorleri Ombolix/Lighting, Meshes, Gameplay, Volumes klasorlerine duzenler)
+   - "fix_overlapping_lights": params {"max_allowed_overlaps": 2} (cakisan golgeli Movable isiklarda en dusuk yaricapli tasan isiklarin CastShadows bayragini kapatir)
    - Ornek:
      <OMBOLIX_ACTION>{"action": "rename_selected_actors", "params": {"prefix": "ArenaPillar", "start_index": 1}, "summary": "Secili aktorleri ArenaPillar_01.. seklinde yeniden adlandir"}</OMBOLIX_ACTION>
    - Sahne aksiyonu gerekmiyorsa <OMBOLIX_ACTION> blogu EKLEME."""
@@ -74,6 +77,7 @@ class ProposedActionParams(BaseModel):
     start_index: Optional[int] = None
     offset: Optional[Vector3Param] = None
     count: Optional[int] = Field(default=None, ge=1, le=20)
+    max_allowed_overlaps: Optional[int] = Field(default=None, ge=0, le=10)
 
 
 class ProposedAction(BaseModel):
@@ -85,6 +89,7 @@ class ProposedAction(BaseModel):
         "rename_selected_actors",
         "duplicate_selected_actors",
         "organize_scene_outliner",
+        "fix_overlapping_lights",
     ]
     params: ProposedActionParams = Field(default_factory=ProposedActionParams)
     summary: str = ""
@@ -99,6 +104,15 @@ class HealthResponse(BaseModel):
 class ProvidersResponse(BaseModel):
     active_default: str
     providers: List[ProviderStatus]
+
+
+class BudgetResponse(BaseModel):
+    date: str
+    daily_budget_usd: float
+    spent_usd: float
+    remaining_usd: float
+    request_count: int
+    by_provider: Dict[str, float]
 
 
 MAX_VIEWPORT_IMAGE_BASE64_LEN = 2 * 1024 * 1024
@@ -120,6 +134,8 @@ class ChatResponse(BaseModel):
     model_used: str
     routed_mode: str
     proposed_action: Optional[ProposedAction] = None
+    fallback_used: bool = False
+    fallback_reason: Optional[str] = None
 
 
 def extract_proposed_action(raw_reply: str) -> Tuple[str, Optional[ProposedAction]]:
@@ -206,6 +222,11 @@ async def list_providers():
     return ProvidersResponse(active_default=active_default, providers=statuses)
 
 
+@app.get("/api/v1/budget", response_model=BudgetResponse)
+async def get_budget():
+    return BudgetResponse(**budget_guard.get_status())
+
+
 @app.post("/api/v1/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
     combined_context = "\n".join(p for p in [req.ue_context or "", req.scene_summary or ""] if p.strip())
@@ -227,7 +248,18 @@ async def chat(req: ChatRequest):
         )
 
     errors = []
-    for label, provider, model_override in chain:
+    fallback_used = False
+    fallback_reason: Optional[str] = None
+
+    for idx, (label, provider, model_override) in enumerate(chain):
+        est_in_cost = budget_guard.estimate_cost_usd(provider.provider_id, len(OMBOLIX_SYSTEM_PROMPT) + len(full_prompt))
+        if not budget_guard.is_within_budget(provider.provider_id, est_in_cost):
+            limit_usd = budget_guard.get_daily_limit_usd()
+            fallback_used = True
+            fallback_reason = f"Daily budget limit (${limit_usd:.2f}) exceeded for {provider.provider_id}; fell back to free provider."
+            errors.append(f"{label}: budget limit exceeded")
+            continue
+
         try:
             raw_reply = await provider.generate(
                 OMBOLIX_SYSTEM_PROMPT,
@@ -236,15 +268,24 @@ async def chat(req: ChatRequest):
                 image_base64=req.viewport_image_base64,
                 image_mime=req.viewport_image_mime,
             )
+            actual_cost = budget_guard.estimate_cost_usd(
+                provider.provider_id, len(OMBOLIX_SYSTEM_PROMPT) + len(full_prompt), len(raw_reply)
+            )
+            budget_guard.record_spend(provider.provider_id, actual_cost)
             clean_reply, proposed_action = extract_proposed_action(raw_reply)
             return ChatResponse(
                 reply=clean_reply,
                 model_used=label,
                 routed_mode=routed,
                 proposed_action=proposed_action,
+                fallback_used=fallback_used,
+                fallback_reason=fallback_reason,
             )
         except Exception as e:
             errors.append(f"{label}: {e}")
+            if idx == 0:
+                fallback_used = True
+                fallback_reason = f"{label} error; fell back to next available provider."
 
     raise HTTPException(
         status_code=503,

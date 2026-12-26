@@ -1,5 +1,6 @@
 #include "OmbolixActionExecutor.h"
 #include "Ombolix.h"
+#include "OmbolixLevelAuditor.h"
 #include "Components/LightComponent.h"
 #include "Editor.h"
 #include "Engine/PointLight.h"
@@ -372,6 +373,22 @@ FOmbolixActionResult FOmbolixActionExecutor::ExecuteActionJson(const FString& Ac
 	if (ActionName.Equals(TEXT("organize_scene_outliner"), ESearchCase::IgnoreCase))
 	{
 		return OrganizeSceneOutliner();
+	}
+
+	if (ActionName.Equals(TEXT("fix_overlapping_lights"), ESearchCase::IgnoreCase))
+	{
+		int32 MaxOverlaps = 2;
+		if (HasNonNullField(ParamsObj, TEXT("max_allowed_overlaps")))
+		{
+			double RawVal = 2.0;
+			if (!ParamsObj->TryGetNumberField(TEXT("max_allowed_overlaps"), RawVal) || !FMath::IsFinite(RawVal) || RawVal < 0.0 || RawVal > 10.0)
+			{
+				Result.Message = TEXT("fix_overlapping_lights icin 'max_allowed_overlaps' 0..10 araliginda olmali.");
+				return Result;
+			}
+			MaxOverlaps = FMath::RoundToInt(RawVal);
+		}
+		return FixOverlappingLights(MaxOverlaps);
 	}
 
 	Result.Message = FString::Printf(TEXT("Bilinmeyen veya desteklenmeyen aksiyon: '%s'."), *ActionName);
@@ -890,6 +907,37 @@ FOmbolixActionResult FOmbolixActionExecutor::OrganizeSceneOutliner()
 	Result.Message = FString::Printf(
 		TEXT("%d aktor Outliner klasorlerine duzenlendi (Lighting=%d, Meshes=%d, Gameplay=%d, Volumes=%d) [Ctrl+Z ile geri alinabilir]."),
 		Moves.Num(), LightingCount, MeshesCount, GameplayCount, VolumesCount);
+
+	UE_LOG(LogOmbolix, Log, TEXT("%s"), *Result.Message);
+	return Result;
+}
+
+FOmbolixActionResult FOmbolixActionExecutor::FixOverlappingLights(int32 MaxAllowedOverlaps)
+{
+	FOmbolixActionResult Result;
+	if (!IsInGameThread())
+	{
+		Result.Message = TEXT("fix_overlapping_lights yalnizca GameThread uzerinde calistirilabilir.");
+		return Result;
+	}
+
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World)
+	{
+		Result.Message = TEXT("Aktif editor dunyasi bulunamadi.");
+		return Result;
+	}
+
+	const int32 OptimizedCount = FOmbolixLevelAuditor::OptimizeOverlappingMovableLights(World, MaxAllowedOverlaps);
+	TSharedRef<FJsonObject> OutObj = MakeShared<FJsonObject>();
+	OutObj->SetNumberField(TEXT("optimized_lights"), OptimizedCount);
+	OutObj->SetNumberField(TEXT("max_allowed_overlaps"), MaxAllowedOverlaps);
+
+	Result.bSuccess = true;
+	Result.DataJson = SerializeJsonObject(OutObj);
+	Result.Message = (OptimizedCount > 0)
+		? FString::Printf(TEXT("%d cakisan Movable isigin CastShadows bayragi kapatildi [Ctrl+Z ile geri alinabilir]."), OptimizedCount)
+		: TEXT("Cakisan golgeli Movable isik kumelenmesi bulunamadi.");
 
 	UE_LOG(LogOmbolix, Log, TEXT("%s"), *Result.Message);
 	return Result;

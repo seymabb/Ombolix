@@ -173,3 +173,130 @@ int32 FOmbolixLevelAuditor::DisableUnnecessaryStaticMeshTicks(UWorld* InWorld)
 	UE_LOG(LogOmbolix, Log, TEXT("LevelAuditor disabled unnecessary tick on %d AStaticMeshActor(s) [Ctrl+Z undoable]."), Targets.Num());
 	return Targets.Num();
 }
+
+int32 FOmbolixLevelAuditor::OptimizeOverlappingMovableLights(UWorld* InWorld, int32 MaxAllowedOverlaps)
+{
+	if (!IsInGameThread())
+	{
+		UE_LOG(LogOmbolix, Warning, TEXT("OptimizeOverlappingMovableLights rejected: not on GameThread."));
+		return 0;
+	}
+
+	UWorld* World = ResolveAuditWorld(InWorld);
+	if (!World)
+	{
+		return 0;
+	}
+
+	const int32 SafeMaxOverlaps = FMath::Max(0, MaxAllowedOverlaps);
+
+	struct FLightCandidate
+	{
+		ULocalLightComponent* Comp = nullptr;
+		FVector Location = FVector::ZeroVector;
+		float Radius = 0.0f;
+		bool bKeepShadows = true;
+	};
+
+	TArray<FLightCandidate> Candidates;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		TInlineComponentArray<ULocalLightComponent*> LocalLights;
+		Actor->GetComponents<ULocalLightComponent>(LocalLights);
+		for (ULocalLightComponent* LightComp : LocalLights)
+		{
+			if (!IsValid(LightComp))
+			{
+				continue;
+			}
+			const bool bIsPointOrSpot = LightComp->IsA<UPointLightComponent>() || LightComp->IsA<USpotLightComponent>();
+			if (bIsPointOrSpot &&
+				LightComp->Mobility == EComponentMobility::Movable &&
+				LightComp->CastShadows &&
+				LightComp->AttenuationRadius > 0.0f)
+			{
+				FLightCandidate Cand;
+				Cand.Comp = LightComp;
+				Cand.Location = LightComp->GetComponentLocation();
+				Cand.Radius = LightComp->AttenuationRadius;
+				Cand.bKeepShadows = true;
+				Candidates.Add(Cand);
+			}
+		}
+	}
+
+	// Sort ascending by radius (smallest radius / lowest priority turned off first)
+	Candidates.Sort([](const FLightCandidate& A, const FLightCandidate& B)
+	{
+		return A.Radius < B.Radius;
+	});
+
+	auto CountActiveOverlaps = [&Candidates](int32 Index) -> int32
+	{
+		int32 Overlaps = 0;
+		for (int32 j = 0; j < Candidates.Num(); ++j)
+		{
+			if (j == Index || !Candidates[j].bKeepShadows)
+			{
+				continue;
+			}
+			const float Dist = static_cast<float>(FVector::Dist(Candidates[Index].Location, Candidates[j].Location));
+			if (Dist < (Candidates[Index].Radius + Candidates[j].Radius))
+			{
+				++Overlaps;
+			}
+		}
+		return Overlaps;
+	};
+
+	TArray<ULocalLightComponent*> ToDisable;
+	while (true)
+	{
+		int32 PickIndex = INDEX_NONE;
+		for (int32 i = 0; i < Candidates.Num(); ++i)
+		{
+			if (!Candidates[i].bKeepShadows)
+			{
+				continue;
+			}
+			if (CountActiveOverlaps(i) > SafeMaxOverlaps)
+			{
+				PickIndex = i;
+				break; // smallest-radius light participating in an overloaded cluster
+			}
+		}
+
+		if (PickIndex == INDEX_NONE)
+		{
+			break;
+		}
+
+		Candidates[PickIndex].bKeepShadows = false;
+		ToDisable.Add(Candidates[PickIndex].Comp);
+	}
+
+	if (ToDisable.Num() == 0)
+	{
+		return 0;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("Ombolix", "OptimizeOverlappingLights", "Ombolix: Optimize Overlapping Movable Lights"));
+	for (ULocalLightComponent* LightComp : ToDisable)
+	{
+		if (AActor* Owner = LightComp->GetOwner())
+		{
+			Owner->Modify();
+		}
+		LightComp->Modify();
+		LightComp->SetCastShadows(false);
+		LightComp->MarkRenderStateDirty();
+	}
+
+	UE_LOG(LogOmbolix, Log, TEXT("LevelAuditor disabled CastShadows on %d overlapping Movable light(s) [Ctrl+Z undoable]."), ToDisable.Num());
+	return ToDisable.Num();
+}

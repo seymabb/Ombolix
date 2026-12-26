@@ -136,5 +136,26 @@
   - `UnrealEditor-Cmd.exe "<Project>.uproject" -run=OmbolixAudit -OutputDir="<Dir>" [-FailOnCritical]`
   - AssetAuditor + BlueprintAnalyzer + ReferenceGraph + Sağlık Skoru koşar; `ombolix_ci_report.json`, `.md`, `.html` üretir; `-FailOnCritical` + `CriticalCount > 0` ise `1`, aksi halde `0` döner.
 
-## Faz 8.4 — Headless Test + Canlı Commandlet Koşumu + `BuildPlugin` + `v0.8.0` Commit
-- **Adım 8.4.1 (`OmbolixAutomationTests.cpp`):** `LevelAuditorTickFix` + `ScoreAndDelta` -> `Build.bat` + `UnrealEditor-Cmd.exe` headless testler + canlı `-run=OmbolixAudit` koşumu + `RunUAT.bat BuildPlugin` + `v0.8.0` Git commit.
+## Faz 8.4 — Headless Test + Canlı Commandlet Koşumu + `BuildPlugin` + `v0.8.0` Commit (Tamamlandı)
+- **Adım 8.4.1 (`OmbolixAutomationTests.cpp`):** `LevelAuditorTickFix` + `ScoreAndDelta` -> `Build.bat` + `UnrealEditor-Cmd.exe` headless testler + canlı `-run=OmbolixAudit` koşumu + `RunUAT.bat BuildPlugin` + `v0.8.0` / `v0.8.1` / `v0.8.2` Red-Team mühürleme.
+
+---
+
+## Faz 9.1 — Gerçek Zamanlı Performans Telemetrisi (`OmbolixRuntimeProfiler`) (Aktif Faz)
+- **Adım 9.1.1 (`OmbolixRuntimeProfiler.h/.cpp`):**
+  - `FOmbolixFrameSample` (`FrameTimeMs`, `GameThreadMs`, `RenderThreadMs`, `GpuTimeMs`, `Fps`) ve `FOmbolixProfileSummary` (`AvgFps`, `P95FrameMs`, `SpikeCount`, `BottleneckType`, `TexturePoolMB`).
+  - `CaptureCurrentFrameSample()` (headless/`-NullRHI` güvenli), `AnalyzeSamples(...)`, `ExportSummaryJson()` -> AI bağlamı (`LastProjectContext`) ve `.md/.html` rapor entegrasyonu.
+
+## Faz 9.2 — Tespitçiden Çözücüye: Güvenli Toplu Onarıcılar (`FScopedTransaction`)
+- **Adım 9.2.1 (`OmbolixAssetAuditor` + `OmbolixLevelAuditor` + `OmbolixActionExecutor` + `OmbolixBackend`):**
+  - `BatchFixTextureMipmaps` (`TMGS_NoMipmaps -> TMGS_FromTextureGroup`, tek `FScopedTransaction`).
+  - `OptimizeOverlappingMovableLights(UWorld*, MaxAllowedOverlaps = 2)` (taşan gölgeli `Movable` ışıklarda `CastShadows = false`, tek `FScopedTransaction`).
+  - `fix_overlapping_lights` aksiyonu (`OmbolixActionExecutor` + `OmbolixBackend/main.py`).
+
+## Faz 9.3 — 10 Ocak API Bütçe Kalkanı & Otomatik Fallback (`OmbolixBackend`)
+- **Adım 9.3.1 (`OmbolixBackend/budget_guard.py` + `main.py` + `tests/test_api.py`):**
+  - Sağlayıcı bazlı maliyet tahmini + günlük limit (`OMBOLIX_DAILY_BUDGET_USD`, varsayılan `2.0`) + `.gitignore` korumalı yerel JSON defter.
+  - Bütçe aşımı veya ücretli sağlayıcı hatasında otomatik `gemini`/`ollama` fallback (`fallback_used`, `fallback_reason`) + `GET /api/v1/budget` + `pytest`.
+
+## Faz 9.4 — Stüdyo Ölçeği Stres Testleri + `BuildPlugin` + `v0.9.0` Mühürleme
+- **Adım 9.4.1 (`OmbolixAutomationTests.cpp`):** `Profiler.BottleneckAndP95`, `Stress.MipmapFixAndUndo`, `Stress.OverlappingLightsFixAndUndo`, `Stress.ScalePerformance` (`1.000` bulgu `< 100 ms`) -> `Build.bat`, `pytest`, headless UE5 testleri, `RunUAT.bat BuildPlugin`, `README.md`/`MEGAGRANTS_PITCH.md`/`STATE.md` + `v0.9.0` commit.

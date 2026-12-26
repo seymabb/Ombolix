@@ -1,6 +1,7 @@
 #include "OmbolixReportExporter.h"
 #include "Ombolix.h"
 #include "OmbolixBenchmarkTracker.h"
+#include "OmbolixRuntimeProfiler.h"
 #include "HAL/FileManager.h"
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
@@ -60,6 +61,10 @@ FOmbolixReportExportResult FOmbolixReportExporter::ExportAuditReport(
 	const int32 InfoCount = Delta.Current.InfoCount;
 	const float TotalSavingsMB = Delta.Current.EstimatedPotentialSavingsMB;
 
+	TArray<FOmbolixFrameSample> LiveSamples;
+	LiveSamples.Add(FOmbolixRuntimeProfiler::CaptureCurrentFrameSample());
+	const FOmbolixProfileSummary ProfileSummary = FOmbolixRuntimeProfiler::AnalyzeSamples(LiveSamples);
+
 	// Build Markdown
 	FString Md;
 	Md += FString::Printf(TEXT("# Ombolix UE 5.8 Performans Denetim Raporu\n\n"));
@@ -67,7 +72,9 @@ FOmbolixReportExportResult FOmbolixReportExporter::ExportAuditReport(
 	Md += FString::Printf(TEXT("- **Tarih:** `%s`\n"), *TimestampHuman);
 	Md += FString::Printf(TEXT("- **Proje Saglik Skoru:** **`%d / 100`**\n"), HealthScore);
 	Md += FString::Printf(TEXT("- **Toplam Bulgu:** `%d` (`%d` Kritik | `%d` Uyari | `%d` Bilgi)\n"), Findings.Num(), CriticalCount, WarningCount, InfoCount);
-	Md += FString::Printf(TEXT("- **Toplam Tahmini VRAM Tasarrufu:** `~%.2f MB`\n\n"), TotalSavingsMB);
+	Md += FString::Printf(TEXT("- **Toplam Tahmini VRAM Tasarrufu:** `~%.2f MB`\n"), TotalSavingsMB);
+	Md += FString::Printf(TEXT("- **Runtime Telemetri:** `AvgFPS=%.1f` | `P95=%.2f ms` | `Darbogaz=%s` | `TexturePool=%.0f MB`\n\n"),
+		ProfileSummary.AvgFps, ProfileSummary.P95FrameMs, *ProfileSummary.BottleneckType, ProfileSummary.TexturePoolMB);
 
 	Md += TEXT("## Proje Saglik Skoru & Once/Sonra Karsilastirma\n\n");
 	if (Delta.bHasBaseline)
@@ -122,6 +129,8 @@ FOmbolixReportExportResult FOmbolixReportExporter::ExportAuditReport(
 	Html += FString::Printf(TEXT("<div class=\"card\">Uyari: <b class=\"sev-UYARI\">%d</b></div>"), WarningCount);
 	Html += FString::Printf(TEXT("<div class=\"card\">Bilgi: <b class=\"sev-BILGI\">%d</b></div>"), InfoCount);
 	Html += FString::Printf(TEXT("<div class=\"card\">Tahmini VRAM Tasarrufu: <b>~%.2f MB</b></div>"), TotalSavingsMB);
+	Html += FString::Printf(TEXT("<div class=\"card\">Telemetri: <b>%.1f FPS | P95 %.2f ms | %s | Pool %.0f MB</b></div>"),
+		ProfileSummary.AvgFps, ProfileSummary.P95FrameMs, *EscapeHtml(ProfileSummary.BottleneckType), ProfileSummary.TexturePoolMB);
 	Html += TEXT("</div>");
 
 	if (Delta.bHasBaseline)

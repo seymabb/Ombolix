@@ -600,6 +600,60 @@ FOmbolixBatchOptimizeResult FOmbolixAssetAuditor::BatchOptimizeTextureObjects(co
 	return Res;
 }
 
+int32 FOmbolixAssetAuditor::BatchFixTextureMipmaps(const TArray<UTexture2D*>& Textures)
+{
+	if (!IsInGameThread())
+	{
+		UE_LOG(LogOmbolix, Warning, TEXT("BatchFixTextureMipmaps rejected: not on GameThread."));
+		return 0;
+	}
+
+	TArray<UTexture2D*> Targets;
+	for (UTexture2D* Tex : Textures)
+	{
+		if (IsValid(Tex) && Tex->LODGroup != TEXTUREGROUP_UI && Tex->MipGenSettings == TMGS_NoMipmaps)
+		{
+			Targets.Add(Tex);
+		}
+	}
+
+	if (Targets.Num() == 0)
+	{
+		return 0;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("Ombolix", "BatchFixMipmaps", "Ombolix: Batch Fix Texture Mipmaps"));
+	for (UTexture2D* Tex : Targets)
+	{
+		Tex->Modify();
+		Tex->MipGenSettings = TMGS_FromTextureGroup;
+		Tex->PostEditChange();
+		Tex->MarkPackageDirty();
+	}
+
+	UE_LOG(LogOmbolix, Log, TEXT("Fixed TMGS_NoMipmaps -> TMGS_FromTextureGroup on %d texture(s) [Ctrl+Z undoable]."), Targets.Num());
+	return Targets.Num();
+}
+
+int32 FOmbolixAssetAuditor::BatchFixTextureMipmapsByPaths(const TArray<FString>& AssetPaths)
+{
+	if (!IsInGameThread())
+	{
+		return 0;
+	}
+
+	TArray<UTexture2D*> Loaded;
+	Loaded.Reserve(AssetPaths.Num());
+	for (const FString& Path : AssetPaths)
+	{
+		if (UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path))
+		{
+			Loaded.Add(Tex);
+		}
+	}
+	return BatchFixTextureMipmaps(Loaded);
+}
+
 FOmbolixTextureOptimizeResult FOmbolixAssetAuditor::EnableNaniteForStaticMesh(const FString& AssetPath)
 {
 	FOmbolixTextureOptimizeResult Res;

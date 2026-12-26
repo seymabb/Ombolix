@@ -21,4 +21,10 @@ public:
 	 * Returns the number of actors fixed.
 	 */
 	static int32 DisableUnnecessaryStaticMeshTicks(UWorld* InWorld = nullptr);
+
+	/**
+	 * Disables CastShadows on lowest-radius/priority overlapping Movable Point/Spot lights in clusters exceeding MaxAllowedOverlaps,
+	 * wrapped in a SINGLE FScopedTransaction (Ctrl+Z undoable). Returns number of lights optimized.
+	 */
+	static int32 OptimizeOverlappingMovableLights(UWorld* InWorld = nullptr, int32 MaxAllowedOverlaps = 2);
 };
