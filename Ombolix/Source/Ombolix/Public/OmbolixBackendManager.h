@@ -4,6 +4,7 @@
 #include "HAL/PlatformProcess.h"
 
 DECLARE_DELEGATE_OneParam(FOnOmbolixHealthCheck, bool /*bIsHealthy*/);
+DECLARE_DELEGATE_TwoParams(FOnOmbolixBudgetCheck, bool /*bSuccess*/, const FString& /*BudgetSummary*/);
 
 class FOmbolixBackendManager
 {
@@ -12,6 +13,9 @@ public:
 
 	/** Checks GET /health asynchronously and invokes OnComplete on the GameThread. */
 	void CheckHealthAsync(FOnOmbolixHealthCheck OnComplete);
+
+	/** Fetches GET /api/v1/budget asynchronously and invokes OnComplete on the GameThread. */
+	void FetchBudgetAsync(FOnOmbolixBudgetCheck OnComplete);
 
 	/** Checks /health; if offline and bAutoStartBackend is enabled, starts hidden local uvicorn process. */
 	void EnsureBackendRunningAsync(FOnOmbolixHealthCheck OnComplete = FOnOmbolixHealthCheck());
@@ -27,6 +31,8 @@ public:
 
 	bool IsManagingProcess();
 
+	const FString& GetLastErrorMessage() const { return LastErrorMessage; }
+
 private:
 	FOmbolixBackendManager() = default;
 	~FOmbolixBackendManager();
@@ -35,4 +41,5 @@ private:
 
 	FProcHandle OwnedProcHandle;
 	bool bOwnsProcess = false;
+	FString LastErrorMessage;
 };

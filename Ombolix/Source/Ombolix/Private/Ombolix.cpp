@@ -3,10 +3,12 @@
 #include "SOmbolixPanel.h"
 #include "ToolMenus.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Docking/TabManager.h"
 
 static const FName OmbolixTabName("OmbolixWorkspace");
+static FDelegateHandle GOmbolixPreExitHandle;
 
 DEFINE_LOG_CATEGORY(LogOmbolix);
 
@@ -27,12 +29,21 @@ void FOmbolixModule::StartupModule()
 
 	if (!IsRunningCommandlet() && !FApp::IsUnattended())
 	{
+		GOmbolixPreExitHandle = FCoreDelegates::OnPreExit.AddLambda([]()
+		{
+			FOmbolixBackendManager::Get().StopOwnedBackend();
+		});
 		FOmbolixBackendManager::Get().EnsureBackendRunningAsync();
 	}
 }
 
 void FOmbolixModule::ShutdownModule()
 {
+	if (GOmbolixPreExitHandle.IsValid())
+	{
+		FCoreDelegates::OnPreExit.Remove(GOmbolixPreExitHandle);
+		GOmbolixPreExitHandle.Reset();
+	}
 	FOmbolixBackendManager::Get().StopOwnedBackend();
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
