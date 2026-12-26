@@ -65,9 +65,28 @@ Every metric below is directly reproducible from this repository on **Unreal Eng
 | **1,000-Finding Scale Benchmark** | `Ombolix.Stress.ScalePerformance` (`1,000` synthetic findings across 5 categories) | **Scoring + JSON serialization in `0.163 ms`** (`< 100 ms` target) |
 | **Platform Profile Calibration Proof** | Live `-run=OmbolixAudit` on `OMBOLIX_DarkFantasy_Demo` (Default `Indie_Strict` vs `-Profile=Mobile_VR`) | **Default: `82 / 100`** (`0` Crit, `6` Warn, `10` Info) vs **`Mobile_VR`: `5 / 100`** (`1` Crit, `30` Warn) |
 | **CI/CD Gate & Standard Artifacts** | Live `-run=OmbolixAudit -FailOnCritical` (`ExitCode=0`) and `-MaxAllowedWarnings=0` (`ExitCode=1`) | Verified **SARIF 2.1.0** (`10,055 B`), **JUnit XML** (`3,379 B`), `.json`, `.md`, `.html`, `baseline.json` |
-| **Clean-Room Blueprint-Only ZIP Install** | Extracted `Ombolix_v1.0.0-rc2_UE5.8_Win64.zip` into empty UE 5.8 Blueprint project (zero C++ build) | **`ExitCode=0`**, precompiled DLL + `Mobile_VR.json` loaded cleanly with `0` warnings, all `6` CI reports emitted |
-| **Backend API, Budget Shield & Chaos Suite** | `python -m pytest -v tests/` (20 API/Budget/Vision + 6 chaos scenarios: corrupt ledger, 429/500/timeout fallback, secret redaction, bad Base64, broken action tags, 0-key mode) | **`26 / 26` Passed** (`0.71s`, `ExitCode=0`) |
-| **Live GPU / Lyra Sample Benchmark** | Heavy sample scene (`Lyra` / `City Sample`) live GPU VRAM & frame-time before/after measurement | `[PENDING: LIVE_GPU_OR_LYRA_BENCHMARK]` |
+| **Clean-Room Blueprint-Only ZIP Install** | Extracted `Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` into empty UE 5.8 Blueprint project (zero C++ build) | **`ExitCode=0`**, precompiled DLL + `Mobile_VR.json` loaded cleanly with `0 error(s), 0 warning(s)`, all `6` CI reports emitted |
+| **Backend API, Budget Shield & Chaos Suite** | `python -m pytest -v tests/` (20 API/Budget/Vision + 6 chaos scenarios: corrupt ledger, 429/500/timeout fallback, secret redaction, bad Base64, broken action tags, 0-key mode) | **`26 / 26` Passed** (`0.88s`, `ExitCode=0`, GitHub Actions CI run `51947906000` green in `16s`) |
+| **Real AAA Benchmark: Epic `LyraStarterGame` (UE 5.8.4)** | Drop-in precompiled `v1.0.0-rc4` ZIP into `LyraStarterGame\Plugins\Ombolix` (zero C++ build) -> `-run=OmbolixAudit -Profile=PC_AAA` & `-Profile=Mobile_VR` (`-NullRHI`) | **`PC_AAA`: `11.97s`, `3 / 100`, `60` findings (`3` Crit / `47` Warn / `10` Info), `2,079.95 MB` est. uncompressed VRAM savings** (`SARIF 32.3 KB`, `JUnit 17.9 KB`) · **`Mobile_VR`: `10.91s`, `0 / 100`, `91` findings (`48` Crit / `36` Warn / `7` Info), `2,733.00 MB` est. uncompressed VRAM savings** (`SARIF 48.5 KB`, `JUnit 29.3 KB`) |
+
+### Real-World AAA Benchmark Detail: Epic's `LyraStarterGame` (UE 5.8.4, Precompiled Drop-In)
+
+Executed directly on Epic's unmodified **Lyra Starter Game (`5.8`)** by extracting `Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` into `Plugins/Ombolix` with **zero C++ compilation** (`ExitCode=0`, `0` errors; bounded headless pass scanning `300` assets, `127` Blueprints, Packaging redirectors/audio/physics, and `400` root Reference Graph packages):
+
+| Profile | Commandlet Audit Time | Wall Clock (Incl. Boot) | Peak Phys RAM | Health Score | Findings (`Crit / Warn / Info`) | Est. Uncompressed RGBA Mip-Chain VRAM Savings* | CI Artifacts (`JSON / SARIF / JUnit`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`PC_AAA`** (`MaxTex=4096`, `MaxMatExpr=120`) | **`11.97 s`** | `31.63 s` | `2,881 MB` | **`3 / 100`** | **`60`** (`3 / 47 / 10`) | **`2,079.95 MB`** | `24.9 KB` / `32.3 KB` / `17.9 KB` |
+| **`Mobile_VR`** (`MaxTex=1024`, `MaxMatExpr=50`) | **`10.91 s`** | `29.95 s` | `2,875 MB` | **`0 / 100`** | **`91`** (`48 / 36 / 7`) | **`2,733.00 MB`** | `37.2 KB` / `48.5 KB` / `29.3 KB` |
+
+*\*Note: `EstimateTextureMemoryMB` reports uncompressed 4-byte RGBA + mip-chain memory (`W × H × 4 × 1.333`); GPU BC7/DXT compressed VRAM savings are typically ~25% of that figure (~`520–683 MB`), while real on-disk package sizes are reported separately in the Reference Graph. Live GPU `stat unit` FPS before/after remains a GUI-only verification step (`-NullRHI` does not render frames).*
+
+**Concrete Real Findings Caught on Unmodified `LyraStarterGame`:**
+- **8K & 4K Texture VRAM (`31` in `PC_AAA`, `52` in `Mobile_VR`):** `/Game/Effects/Textures/Flipbooks/SmokeSwirl_3_Flipbook_CHANNELPACK` (`8192×8192`, `~341.32 MB` est. uncompressed / `142.57 MB` on-disk package; `Critical` in both profiles), plus `4096×4096` weapon/item textures (`T_Rifle_Masks`, `T_Shotgun_D`, `T_HealthPackPart_AORM`, `T_HealthPackFull_Mask`).
+- **Non-UI `TMGS_NoMipmaps` (`2` warnings):** `/Game/Effects/Textures/LaunchPad/launchbar_mask` (`1028×1028`) and `launchbar_normal` (`1028×1028`).
+- **Material Shader Complexity (`10` in `PC_AAA`, `20` in `Mobile_VR`):** `/Game/UI/Hud/Art/M_UI_Base_HealthBar` (`320` expressions, `Critical`), `/Game/UI/Menu/Art/M_UI_Base_BordersAndButtons` (`263` expressions, `Critical`), `/Game/UI/Menu/Art/M_UI_Base_TeamLogo` (`183` expressions, `6` `TextureSample`).
+- **Blueprint `UEdGraph` Complexity (`127` scanned, `5` warnings, `0` false-positive Tick Criticals):** `B_Tool_AdvancedWindow` (`249` nodes), `B_WeaponImpacts` (`194` nodes), `B_Tool_Repeater` (`161` nodes), and `GCNL_Character_DamageTaken` (`160` nodes, `5` `DynamicCast`).
+- **Packaging Redirector Leftovers (`2` warnings):** `UObjectRedirector` assets at `/Game/UI/Foundation/Materials/Functions/MF_UI_Viewport_UI_Scale` and `MF_UI_CursorPosition`.
+- **Transitive Reference Memory Chains (`400` roots analyzed):** `SM_healthpackPart` (`21` transitive hard refs, `~83.60 MB`, Depth `4`: `SM_healthpackPart -> MI_Item_HealthPackPart -> MI_Item_HealthPackFull -> M_Item -> T_Weapon_AORM`) and `SmokeSwirl_3_Flipbook_CHANNELPACK` (`142.57 MB` disk weight, `Critical` under `Mobile_VR`).
 
 ---
 
@@ -75,7 +94,7 @@ Every metric below is directly reproducible from this repository on **Unreal Eng
 
 | Milestone | Timeline | Concrete Deliverables | Allocation (USD) |
 | :--- | :---: | :--- | :---: |
-| **M1 — Heavy-Scene Benchmarks, Slate UX Polish & Fab Release** | Months 1–2 | Run reproducible before/after VRAM, DrawCall, and `stat unit` GPU benchmarks on **Lyra Starter Game** & a large open-world sample (`[PENDING: LIVE_GPU_OR_LYRA_BENCHMARK]`); refactor `SOmbolixPanel` into a polished, responsive Slate workspace with inline batch-fix cards and filterable audit categories; publish free MIT package on **Fab** & GitHub Releases. | **`$7,500`** |
+| **M1 — Heavy-Scene GPU Benchmarks, Slate UX Polish & Fab Release** | Months 1–2 | Extend the completed headless **Lyra Starter Game** audit benchmark (`11.97s` `PC_AAA` / `10.91s` `Mobile_VR`) with live GPU `stat unit` FPS/VRAM before/after measurements on Lyra & an open-world sample; polish the 3-tab `SOmbolixPanel` Slate workspace with inline batch-fix cards and filterable audit categories; publish free MIT package on **Fab** & GitHub Releases. | **`$7,500`** |
 | **M2 — Cross-Platform Builds (Linux/macOS) & UE 5.x LTS** | Months 3–4 | Automate `RunUAT BuildPlugin` verification for **Win64, Linux, and macOS**; add Unreal Insights trace correlation hooks; ensure seamless forward compatibility with upcoming UE 5.9+ releases and add non-destructive Blueprint/Material remediation assistants. | **`$7,000`** |
 | **M3 — Studio CI/CD Ecosystem & Community v1.1 Release** | Months 5–6 | Ship ready-to-use GitHub Action & GitLab CI templates with PR comment summaries, sample custom rule packs (`VR_Quest3`, `Console_60FPS`, `Switch_Strict`), full contributor guide, video tutorials, and 12 months of community issue triage. | **`$5,500`** |
 | **Total** | **6 Months** | **MIT-Licensed Open-Source Release for All UE5 Developers** | **`$20,000`** |
@@ -91,7 +110,7 @@ Every metric below is directly reproducible from this repository on **Unreal Eng
 ## 7. Pre-Submission Checklist (Human Action Required Before Submitting)
 
 - [x] **Push GitHub Repository & Tag:** `main` and `v1.0.0-rc4` published at https://github.com/seymabb/Ombolix and https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc4.
-- [ ] **Verify Precompiled Release ZIP & Green CI:** Confirm `Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` + `.sha256` are attached to the `v1.0.0-rc4` release page and GitHub Actions CI (`26/26` pytest + JSON/secret hygiene) is green.
-- [ ] **Heavy-Scene Live GPU Benchmark (`[PENDING: LIVE_GPU_OR_LYRA_BENCHMARK]`):** Open Lyra Starter Game (or a dense UE 5.8 GPU project), capture live `stat unit` FPS/GPU ms + VRAM pool before and after applying Ombolix fixes, and replace the `[PENDING]` tag above with measured numbers.
+- [x] **Verify Precompiled Release ZIP & Green CI:** `Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` (`18.47 MB`) + `.sha256` published as `Latest` release and GitHub Actions CI (`51947906000`, `26/26` pytest + JSON/secret hygiene) verified green (`16s`).
+- [x] **Real AAA Project Audit Benchmark (`LyraStarterGame`, UE 5.8.4):** Executed drop-in precompiled `v1.0.0-rc4` headless audits on Epic's unmodified `LyraStarterGame` (`PC_AAA`: `11.97s`, `3/100`, `60` findings, `2,079.95 MB` est. uncompressed VRAM savings; `Mobile_VR`: `10.91s`, `0/100`, `91` findings, `2,733.00 MB` est. uncompressed VRAM savings).
 - [ ] **Record 3-Minute Demo Video (`[PENDING: DEMO_VIDEO_URL]`):** Follow `docs/DEMO_VIDEO_SCRIPT.md` (`1920x1080 @ 60fps`), upload unlisted to YouTube/Vimeo, and paste the link above.
-- [ ] **Visual Interactive Editor Check:** Confirm live 3-tab `SOmbolixPanel` layout, `FViewport::ReadPixels` Vision capture, and `Ctrl+Z` Slate workflow on a GPU-enabled Unreal Editor session.
+- [ ] **Visual Interactive Editor & Live GPU `stat unit` Check:** Confirm live 3-tab `SOmbolixPanel` layout, `FViewport::ReadPixels` Vision capture, `Ctrl+Z` Slate workflow, and live GPU `stat unit` frame-time capture on a GPU-enabled Unreal Editor session.
