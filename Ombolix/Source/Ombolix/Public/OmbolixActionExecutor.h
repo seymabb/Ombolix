@@ -47,4 +47,7 @@ public:
 
 	/** Write (FScopedTransaction): duplicates selected actors Count (1..20) times with cumulative Offset. */
 	static FOmbolixActionResult DuplicateSelectedActors(const FVector& Offset, int32 Count);
+
+	/** Write (FScopedTransaction): organizes unfoldered actors into Ombolix/Lighting, Meshes, Gameplay, Volumes. */
+	static FOmbolixActionResult OrganizeSceneOutliner();
 };

@@ -5,9 +5,11 @@
 #include "OmbolixBackendManager.h"
 #include "OmbolixBlueprintAnalyzer.h"
 #include "OmbolixHttpClient.h"
+#include "OmbolixReferenceGraph.h"
 #include "OmbolixReferenceGuard.h"
 #include "OmbolixReportExporter.h"
 #include "OmbolixSettings.h"
+#include "OmbolixViewportCapture.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -151,6 +153,14 @@ void SOmbolixPanel::Construct(const FArguments& InArgs)
 				SNew(SButton)
 				.Text(FText::FromString(TEXT("Proje Performans Denetimi (VRAM + BP)")))
 				.OnClicked(this, &SOmbolixPanel::OnRunPerformanceAuditClicked)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.f, 0.f, 8.f, 0.f)
+			[
+				SNew(SButton)
+				.Text(FText::FromString(TEXT("Sahneyi Gor ve Analiz Et (Vision)")))
+				.OnClicked(this, &SOmbolixPanel::OnAnalyzeViewportClicked)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -466,6 +476,8 @@ FReply SOmbolixPanel::OnRunPerformanceAuditClicked()
 						Panel->BlueprintAuditHandle.Reset();
 						Panel->bIsAuditing = false;
 						Combined->Append(BpFindings);
+						const TArray<FOmbolixRefChainReport> HeavyChains = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10);
+						Combined->Append(FOmbolixReferenceGraph::ConvertToAuditFindings(HeavyChains));
 						Combined->Sort([](const FOmbolixAuditFinding& A, const FOmbolixAuditFinding& B)
 						{
 							if (A.Severity != B.Severity)
@@ -488,6 +500,74 @@ FReply SOmbolixPanel::OnExportAuditReportClicked()
 {
 	const FOmbolixReportExportResult ExportRes = FOmbolixReportExporter::ExportAuditReport(LastAuditFindings);
 	AppendMessage(ExportRes.bSuccess ? TEXT("Rapor [OK]") : TEXT("Rapor [Hata]"), ExportRes.Message);
+	return FReply::Handled();
+}
+
+FReply SOmbolixPanel::OnAnalyzeViewportClicked()
+{
+	FString Base64Jpeg;
+	if (!FOmbolixViewportCapture::CaptureActiveViewportAsBase64(Base64Jpeg, 1024, 75))
+	{
+		AppendMessage(TEXT("Vision [Hata]"), TEXT("Aktif Level Editor viewport karesi yakalanamadi (viewport acik mi?)."));
+		return FReply::Handled();
+	}
+
+	FString Prompt = PromptInputBox.IsValid() ? PromptInputBox->GetText().ToString().TrimStartAndEnd() : FString();
+	if (Prompt.IsEmpty())
+	{
+		Prompt = TEXT("Aktif UE5 sahnesini gorsel olarak incele: aydinlatma, kompozisyon ve performans acisindan somut oneriler ver.");
+	}
+	else if (PromptInputBox.IsValid())
+	{
+		PromptInputBox->SetText(FText::GetEmpty());
+	}
+
+	AppendMessage(TEXT("Sen [Vision]"), FString::Printf(TEXT("%s (Viewport JPEG eklendi: %d KB)"), *Prompt, Base64Jpeg.Len() / 1024));
+
+	const UOmbolixSettings* Settings = GetDefault<UOmbolixSettings>();
+	const FString FallbackMode = (Settings && !Settings->DefaultModelMode.IsEmpty()) ? Settings->DefaultModelMode : TEXT("auto");
+	const FString ModeStr = SelectedMode.IsValid() ? *SelectedMode : FallbackMode;
+
+	FString CurrentSceneSummary;
+	const FOmbolixActionResult SummaryRes = FOmbolixActionExecutor::GetSceneSummary();
+	if (SummaryRes.bSuccess)
+	{
+		CurrentSceneSummary = SummaryRes.DataJson;
+	}
+
+	TWeakPtr<SOmbolixPanel> WeakSelf = SharedThis(this);
+	FOmbolixHttpClient::SendChatRequest(
+		Prompt,
+		ModeStr,
+		LastProjectContext,
+		CurrentSceneSummary,
+		FOnOmbolixResponse::CreateLambda([WeakSelf](const FString& Reply, const FString& UsedModel, bool bSuccess, const FString& ProposedActionJson)
+		{
+			auto DeliverOnGameThread = [WeakSelf, Reply, UsedModel, bSuccess, ProposedActionJson]()
+			{
+				if (TSharedPtr<SOmbolixPanel> StrongSelf = WeakSelf.Pin())
+				{
+					const FString Label = FString::Printf(TEXT("Ombolix Vision [%s]"), *UsedModel);
+					StrongSelf->AppendMessage(Label, Reply);
+					if (bSuccess && !ProposedActionJson.IsEmpty())
+					{
+						StrongSelf->AppendProposedActionCard(ProposedActionJson);
+					}
+				}
+			};
+
+			if (IsInGameThread())
+			{
+				DeliverOnGameThread();
+			}
+			else
+			{
+				AsyncTask(ENamedThreads::GameThread, MoveTemp(DeliverOnGameThread));
+			}
+		}),
+		Base64Jpeg
+	);
+
 	return FReply::Handled();
 }
 

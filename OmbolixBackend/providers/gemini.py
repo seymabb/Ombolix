@@ -1,5 +1,5 @@
 import os
-from typing import Optional
+from typing import Any, Dict, Optional
 import httpx
 from .base import BaseLLMProvider
 
@@ -16,27 +16,46 @@ class GeminiProvider(BaseLLMProvider):
     def is_configured(self) -> bool:
         return bool(self._api_key())
 
+    def build_payload(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        model: Optional[str] = None,
+        image_base64: Optional[str] = None,
+        image_mime: str = "image/jpeg",
+    ) -> Dict[str, Any]:
+        target_model = model or self.default_model
+        if image_base64 and image_base64.strip():
+            input_field: Any = [
+                {"type": "text", "text": user_prompt},
+                {"type": "image", "data": image_base64.strip(), "mime_type": image_mime or "image/jpeg"},
+            ]
+        else:
+            input_field = user_prompt
+        return {
+            "model": target_model,
+            "system_instruction": system_prompt,
+            "input": input_field,
+        }
+
     async def generate(
         self,
         system_prompt: str,
         user_prompt: str,
         model: Optional[str] = None,
+        image_base64: Optional[str] = None,
+        image_mime: str = "image/jpeg",
     ) -> str:
         api_key = self._api_key()
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY tanimli degil")
 
-        target_model = model or self.default_model
         url = "https://generativelanguage.googleapis.com/v1beta/interactions"
         headers = {
             "Content-Type": "application/json",
             "x-goog-api-key": api_key,
         }
-        payload = {
-            "model": target_model,
-            "system_instruction": system_prompt,
-            "input": user_prompt,
-        }
+        payload = self.build_payload(system_prompt, user_prompt, model, image_base64, image_mime)
         async with httpx.AsyncClient(timeout=60.0) as client:
             r = await client.post(url, headers=headers, json=payload)
             r.raise_for_status()

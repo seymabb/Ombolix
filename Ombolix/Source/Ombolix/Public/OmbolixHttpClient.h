@@ -18,6 +18,7 @@ public:
 		const FString& Mode,
 		const FString& ProjectContext,
 		const FString& SceneSummary,
-		FOnOmbolixResponse OnComplete
+		FOnOmbolixResponse OnComplete,
+		const FString& ViewportImageBase64 = FString()
 	);
 };

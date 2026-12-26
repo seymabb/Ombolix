@@ -83,6 +83,11 @@ def test_providers_endpoint_lists_all_and_handles_missing_keys(monkeypatch):
             "params": {"offset": {"x": 200, "y": 0, "z": 0}, "count": 5},
             "summary": "Cogalt",
         },
+        {
+            "action": "organize_scene_outliner",
+            "params": {},
+            "summary": "Outliner duzenle",
+        },
     ],
 )
 def test_extract_proposed_action_valid_six_actions(payload):
@@ -116,3 +121,32 @@ def test_extract_proposed_action_without_block():
     clean_reply, action = backend_main.extract_proposed_action("Normal sohbet yaniti.")
     assert clean_reply == "Normal sohbet yaniti."
     assert action is None
+
+
+def test_multimodal_payload_build_and_size_guard():
+    gemini = backend_main.PROVIDERS["gemini"]
+    payload = gemini.build_payload(
+        "sys",
+        "Sahneyi incele",
+        model="gemini-3.5-flash-lite",
+        image_base64="/9j/4AAQSkZJRg==",
+        image_mime="image/jpeg",
+    )
+    assert isinstance(payload["input"], list)
+    assert len(payload["input"]) == 2
+    assert payload["input"][0]["type"] == "text"
+    assert payload["input"][1]["type"] == "image"
+    assert payload["input"][1]["mime_type"] == "image/jpeg"
+
+    oversized = "A" * (backend_main.MAX_VIEWPORT_IMAGE_BASE64_LEN + 10)
+    res_oversize = client.post(
+        "/api/v1/chat",
+        json={"prompt": "test", "viewport_image_base64": oversized, "viewport_image_mime": "image/jpeg"},
+    )
+    assert res_oversize.status_code == 422
+
+    res_bad_mime = client.post(
+        "/api/v1/chat",
+        json={"prompt": "test", "viewport_image_base64": "AAAA", "viewport_image_mime": "application/pdf"},
+    )
+    assert res_bad_mime.status_code == 422

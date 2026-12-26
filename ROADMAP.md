@@ -98,5 +98,21 @@
 ## Faz 6.3 — Profesyonel `README.md` (İngilizce Ana Vitrin + Türkçe Özet)
 - **Adım 6.3.1 (`README.md`):** Değer önerisi, Mermaid mimari diyagramı, gerçek doğrulama kanıtları tablosu, kurulum/`BuildPlugin`/`.env` rehberi + Türkçe özet.
 
-## Faz 6.4 — MegaGrants Başvuru Taslağı & 3 Dakikalık Demo Senaryosu
+## Faz 6.4 — MegaGrants Başvuru Taslağı & 3 Dakikalık Demo Senaryosu (Tamamlandı)
 - **Adım 6.4.1 (`MEGAGRANTS_PITCH.md`):** Epic MegaGrants teknik özeti ve saniye saniye 3 dakikalık Önce/Sonra demo çekim akışı.
+
+---
+
+## Faz 7.1 — Multimodal Viewport Vision (Aktif Faz)
+- **Adım 7.1.1 (`Ombolix.Build.cs` + `OmbolixViewportCapture.h/.cpp`):** `ImageWrapper` ile `CaptureActiveViewportAsBase64` (`<= 1024px`) ve headless test edilebilir `EncodeRgbaBufferToBase64Jpeg` (`<= 2MB` güvenlik sınırı).
+- **Adım 7.1.2 (`OmbolixBackend` Multimodal + `pytest`):** `viewport_image_base64` (boyut korumalı), `GeminiProvider` multimodal görüntü iletimi, `pytest` doğrulaması.
+- **Adım 7.1.3 (`OmbolixHttpClient` + `SOmbolixPanel`):** `"Sahneyi Gor ve Analiz Et (Vision)"` butonu.
+
+## Faz 7.2 — Derin Transitive Referans & Bellek Ağırlığı Analizi (`OmbolixReferenceGraph`)
+- **Adım 7.2.1 (`OmbolixReferenceGraph.h/.cpp`):** Döngü korumalı BFS/DFS ile transitive hard reference sayısı, en derin bağımlılık zinciri ve tahmini MB ağırlığı (ilk 10 ağır zincir + ana denetim entegrasyonu).
+
+## Faz 7.3 — Toplu Otomatik Onarım & Sahne Düzenleyici (`FScopedTransaction`)
+- **Adım 7.3.1:** `BatchOptimizeTextures` (tek `FScopedTransaction`), `EnableNaniteForStaticMesh`, `organize_scene_outliner` (`Ombolix/Lighting`, `Meshes`, `Gameplay`, `Volumes`) + backend şeması + `pytest`.
+
+## Faz 7.4 — Headless UE5 Doğrulama Paketi
+- **Adım 7.4.1 (`OmbolixAutomationTests.cpp`):** `SyntheticJpegEncode`, `ReferenceGraphSafety`, `OutlinerGuard` -> `Build.bat` + `UnrealEditor-Cmd.exe` headless koşumu (`0 Failed`).

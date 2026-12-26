@@ -13,7 +13,8 @@ void FOmbolixHttpClient::SendChatRequest(
 	const FString& Mode,
 	const FString& ProjectContext,
 	const FString& SceneSummary,
-	FOnOmbolixResponse OnComplete)
+	FOnOmbolixResponse OnComplete,
+	const FString& ViewportImageBase64)
 {
 	const UOmbolixSettings* Settings = GetDefault<UOmbolixSettings>();
 	const FString EndpointUrl = Settings ? Settings->GetChatEndpointUrl() : TEXT("http://127.0.0.1:8000/api/v1/chat");
@@ -32,6 +33,11 @@ void FOmbolixHttpClient::SendChatRequest(
 	Payload->SetStringField(TEXT("scene_summary"), SceneSummary);
 	Payload->SetStringField(TEXT("preferred_provider"), Settings ? Settings->GetPreferredProviderString() : TEXT("Auto"));
 	Payload->SetStringField(TEXT("routing_policy"), Settings ? Settings->GetRoutingPolicyString() : TEXT("Auto"));
+	if (!ViewportImageBase64.IsEmpty())
+	{
+		Payload->SetStringField(TEXT("viewport_image_base64"), ViewportImageBase64);
+		Payload->SetStringField(TEXT("viewport_image_mime"), TEXT("image/jpeg"));
+	}
 
 	FString BodyString;
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&BodyString);

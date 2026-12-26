@@ -2,8 +2,10 @@
 #include "OmbolixActionExecutor.h"
 #include "OmbolixAssetAuditor.h"
 #include "OmbolixBlueprintAnalyzer.h"
+#include "OmbolixReferenceGraph.h"
 #include "OmbolixReportExporter.h"
 #include "OmbolixSettings.h"
+#include "OmbolixViewportCapture.h"
 #include "Editor.h"
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
@@ -326,6 +328,110 @@ bool FOmbolixReportFilesCreatedTest::RunTest(const FString& Parameters)
 	// Clean up temporary test report files
 	IFileManager::Get().Delete(*ExportRes.MarkdownPath, false, true, true);
 	IFileManager::Get().Delete(*ExportRes.HtmlPath, false, true, true);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixSyntheticJpegEncodeTest,
+	"Ombolix.Vision.SyntheticJpegEncode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixSyntheticJpegEncodeTest::RunTest(const FString& Parameters)
+{
+	constexpr int32 Width = 64;
+	constexpr int32 Height = 64;
+	TArray<FColor> Pixels;
+	Pixels.SetNumUninitialized(Width * Height);
+	for (int32 Y = 0; Y < Height; ++Y)
+	{
+		for (int32 X = 0; X < Width; ++X)
+		{
+			Pixels[Y * Width + X] = FColor(
+				static_cast<uint8>((X * 4) & 0xFF),
+				static_cast<uint8>((Y * 4) & 0xFF),
+				128,
+				255);
+		}
+	}
+
+	FString Base64Jpeg;
+	const bool bEncoded = FOmbolixViewportCapture::EncodeRgbaBufferToBase64Jpeg(Pixels, Width, Height, Base64Jpeg, 75);
+	TestTrue(TEXT("64x64 synthetic RGBA buffer must encode to JPEG Base64"), bEncoded);
+	TestFalse(TEXT("Encoded Base64 string must be non-empty"), Base64Jpeg.IsEmpty());
+	TestTrue(TEXT("Encoded Base64 length must respect MaxBase64Length (<= 2MB)"),
+		Base64Jpeg.Len() <= FOmbolixViewportCapture::MaxBase64Length);
+
+	// Guard: empty buffer must fail safely
+	TArray<FColor> EmptyPixels;
+	FString EmptyOut;
+	TestFalse(TEXT("Empty pixel buffer must be rejected safely"),
+		FOmbolixViewportCapture::EncodeRgbaBufferToBase64Jpeg(EmptyPixels, 0, 0, EmptyOut, 75));
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_VISION_SYNTHETIC_JPEG: 64x64 Base64Len=%d MaxCap=%d"),
+		Base64Jpeg.Len(), FOmbolixViewportCapture::MaxBase64Length));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixReferenceGraphSafetyTest,
+	"Ombolix.Audit.ReferenceGraphSafety",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixReferenceGraphSafetyTest::RunTest(const FString& Parameters)
+{
+	const TArray<FOmbolixRefChainReport> Reports = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10, 400);
+	const FString SummaryJson = FOmbolixReferenceGraph::FormatGraphSummaryJson(Reports);
+
+	TestTrue(TEXT("ReferenceGraph JSON must contain heaviest_chains"), SummaryJson.Contains(TEXT("heaviest_chains")));
+	TestTrue(TEXT("ReferenceGraph must return at most 10 chains"), Reports.Num() <= 10);
+
+	AddInfo(FString::Printf(TEXT("OMBOLIX_REFGRAPH_SUMMARY: ChainCount=%d"), Reports.Num()));
+	for (int32 i = 0; i < FMath::Min(5, Reports.Num()); ++i)
+	{
+		const FOmbolixRefChainReport& R = Reports[i];
+		AddInfo(FString::Printf(
+			TEXT("OMBOLIX_REFGRAPH_CHAIN_%d: Root=%s | TransitiveRefs=%d | Depth=%d | WeightMB=%.2f | Chain=%s"),
+			i + 1,
+			*R.RootPackage.ToString(),
+			R.TransitiveHardRefCount,
+			R.MaxDepth,
+			R.EstimatedTotalWeightMB,
+			*FOmbolixReferenceGraph::FormatChainPath(R.DeepestChain)));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixOutlinerGuardTest,
+	"Ombolix.ActionExecutor.OutlinerGuard",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixOutlinerGuardTest::RunTest(const FString& Parameters)
+{
+	const FOmbolixActionResult Res = FOmbolixActionExecutor::ExecuteActionJson(
+		TEXT("{\"action\":\"organize_scene_outliner\"}"));
+	const bool bHasEditorWorld = (GEditor != nullptr && GEditor->GetEditorWorldContext().World() != nullptr);
+
+	if (bHasEditorWorld)
+	{
+		TestTrue(TEXT("organize_scene_outliner must succeed when Editor world is available"), Res.bSuccess);
+		TestTrue(TEXT("DataJson must contain organized_count"), Res.DataJson.Contains(TEXT("organized_count")));
+	}
+	else
+	{
+		TestFalse(TEXT("organize_scene_outliner must fail safely when Editor world is unavailable"), Res.bSuccess);
+		TestFalse(TEXT("Failure message must be non-empty"), Res.Message.IsEmpty());
+	}
+
+	AddInfo(FString::Printf(TEXT("OMBOLIX_OUTLINER_GUARD: bHasWorld=%d bSuccess=%d Msg=%s"),
+		bHasEditorWorld ? 1 : 0, Res.bSuccess ? 1 : 0, *Res.Message));
 
 	return true;
 }

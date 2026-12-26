@@ -40,6 +40,7 @@ Kurallar:
    - "set_light_properties": params {"actor_label": "OpsiyonelIsikAdi", "intensity": 5000, "color": {"r": 1.0, "g": 0.8, "b": 0.6}, "temperature": 3500}
    - "rename_selected_actors": params {"prefix": "Torch", "start_index": 1}
    - "duplicate_selected_actors": params {"offset": {"x": 200, "y": 0, "z": 0}, "count": 3} (count guvenlik siniri: 1..20)
+   - "organize_scene_outliner": params {} (klasorsuz aktorleri Ombolix/Lighting, Meshes, Gameplay, Volumes klasorlerine duzenler)
    - Ornek:
      <OMBOLIX_ACTION>{"action": "rename_selected_actors", "params": {"prefix": "ArenaPillar", "start_index": 1}, "summary": "Secili aktorleri ArenaPillar_01.. seklinde yeniden adlandir"}</OMBOLIX_ACTION>
    - Sahne aksiyonu gerekmiyorsa <OMBOLIX_ACTION> blogu EKLEME."""
@@ -83,6 +84,7 @@ class ProposedAction(BaseModel):
         "set_light_properties",
         "rename_selected_actors",
         "duplicate_selected_actors",
+        "organize_scene_outliner",
     ]
     params: ProposedActionParams = Field(default_factory=ProposedActionParams)
     summary: str = ""
@@ -99,6 +101,9 @@ class ProvidersResponse(BaseModel):
     providers: List[ProviderStatus]
 
 
+MAX_VIEWPORT_IMAGE_BASE64_LEN = 2 * 1024 * 1024
+
+
 class ChatRequest(BaseModel):
     prompt: str
     mode: str = "auto"
@@ -106,6 +111,8 @@ class ChatRequest(BaseModel):
     scene_summary: Optional[str] = ""
     preferred_provider: str = "Auto"
     routing_policy: str = "Auto"
+    viewport_image_base64: Optional[str] = Field(default=None, max_length=MAX_VIEWPORT_IMAGE_BASE64_LEN)
+    viewport_image_mime: Literal["image/jpeg", "image/png", "image/webp"] = "image/jpeg"
 
 
 class ChatResponse(BaseModel):
@@ -222,7 +229,13 @@ async def chat(req: ChatRequest):
     errors = []
     for label, provider, model_override in chain:
         try:
-            raw_reply = await provider.generate(OMBOLIX_SYSTEM_PROMPT, full_prompt, model_override)
+            raw_reply = await provider.generate(
+                OMBOLIX_SYSTEM_PROMPT,
+                full_prompt,
+                model_override,
+                image_base64=req.viewport_image_base64,
+                image_mime=req.viewport_image_mime,
+            )
             clean_reply, proposed_action = extract_proposed_action(raw_reply)
             return ChatResponse(
                 reply=clean_reply,

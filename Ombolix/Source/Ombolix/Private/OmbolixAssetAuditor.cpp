@@ -449,6 +449,119 @@ FOmbolixTextureOptimizeResult FOmbolixAssetAuditor::OptimizeTextureMaxSize(UText
 	return Res;
 }
 
+FOmbolixBatchOptimizeResult FOmbolixAssetAuditor::BatchOptimizeTextures(const TArray<FString>& AssetPaths, int32 TargetMaxSize)
+{
+	FOmbolixBatchOptimizeResult Res;
+	if (!IsInGameThread())
+	{
+		Res.Message = TEXT("BatchOptimizeTextures yalnizca GameThread uzerinde calistirilabilir.");
+		return Res;
+	}
+
+	if (AssetPaths.Num() == 0)
+	{
+		Res.Message = TEXT("Optimize edilecek texture listesi bos.");
+		return Res;
+	}
+
+	const int32 ClampedTarget = FMath::Clamp(TargetMaxSize, 256, 4096);
+	TArray<UTexture2D*> ValidTextures;
+	ValidTextures.Reserve(AssetPaths.Num());
+
+	for (const FString& Path : AssetPaths)
+	{
+		if (UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path))
+		{
+			const int32 OrigMax = FMath::Max(FMath::Max(Tex->GetSizeX(), Tex->Source.GetSizeX()), FMath::Max(Tex->GetSizeY(), Tex->Source.GetSizeY()));
+			const int32 OldEff = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
+			if (OldEff > ClampedTarget)
+			{
+				ValidTextures.Add(Tex);
+			}
+		}
+	}
+
+	if (ValidTextures.Num() == 0)
+	{
+		Res.bSuccess = true;
+		Res.Message = FString::Printf(TEXT("Hedef %dpx uzerinde optimize edilecek doku bulunamadi."), ClampedTarget);
+		return Res;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("Ombolix", "BatchOptimizeTextures", "Ombolix: Batch Optimize Textures"));
+	for (UTexture2D* Tex : ValidTextures)
+	{
+		const int32 OrigX = FMath::Max(Tex->GetSizeX(), Tex->Source.GetSizeX());
+		const int32 OrigY = FMath::Max(Tex->GetSizeY(), Tex->Source.GetSizeY());
+		const int32 OrigMax = FMath::Max(OrigX, OrigY);
+		const int32 OldEffMax = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
+		const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
+		const EPixelFormat PixelFmt = Tex->GetPixelFormat();
+		const float OldScale = (OrigMax > 0) ? (static_cast<float>(OldEffMax) / static_cast<float>(OrigMax)) : 1.0f;
+		const float NewScale = (OrigMax > 0) ? (static_cast<float>(ClampedTarget) / static_cast<float>(OrigMax)) : 1.0f;
+		const float OldMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale), PixelFmt, bHasMips);
+		const float NewMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale), PixelFmt, bHasMips);
+
+		const TextureGroup PreservedLODGroup = Tex->LODGroup;
+		Tex->Modify();
+		Tex->MaxTextureSize = ClampedTarget;
+		Tex->LODGroup = PreservedLODGroup;
+		Tex->PostEditChange();
+		Tex->MarkPackageDirty();
+
+		++Res.OptimizedCount;
+		Res.TotalEstimatedSavingsMB += FMath::Max(0.0f, OldMB - NewMB);
+	}
+
+	Res.bSuccess = true;
+	Res.Message = FString::Printf(
+		TEXT("%d doku tek islemde %dpx sinirina optimize edildi (Toplam tahmini tasarruf: ~%.2f MB) [Tek Ctrl+Z ile geri alinabilir]."),
+		Res.OptimizedCount, ClampedTarget, Res.TotalEstimatedSavingsMB);
+	UE_LOG(LogOmbolix, Log, TEXT("%s"), *Res.Message);
+	return Res;
+}
+
+FOmbolixTextureOptimizeResult FOmbolixAssetAuditor::EnableNaniteForStaticMesh(const FString& AssetPath)
+{
+	FOmbolixTextureOptimizeResult Res;
+	if (!IsInGameThread())
+	{
+		Res.Message = TEXT("EnableNaniteForStaticMesh yalnizca GameThread uzerinde calistirilabilir.");
+		return Res;
+	}
+
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *AssetPath);
+	if (!IsValid(Mesh))
+	{
+		Res.Message = FString::Printf(TEXT("StaticMesh yuklenemedi: %s"), *AssetPath);
+		UE_LOG(LogOmbolix, Warning, TEXT("EnableNaniteForStaticMesh failed to load '%s'."), *AssetPath);
+		return Res;
+	}
+
+	if (Mesh->GetNaniteSettings().bEnabled)
+	{
+		Res.bSuccess = true;
+		Res.Message = FString::Printf(TEXT("%s uzerinde Nanite zaten aktif."), *Mesh->GetName());
+		return Res;
+	}
+
+	{
+		const FScopedTransaction Transaction(NSLOCTEXT("Ombolix", "EnableNaniteStaticMesh", "Ombolix: Enable Nanite"));
+		Mesh->Modify();
+		FMeshNaniteSettings NewSettings = Mesh->GetNaniteSettings();
+		NewSettings.bEnabled = true;
+		Mesh->SetNaniteSettings(NewSettings);
+		Mesh->Build(false);
+		Mesh->PostEditChange();
+		Mesh->MarkPackageDirty();
+	}
+
+	Res.bSuccess = true;
+	Res.Message = FString::Printf(TEXT("%s icin Nanite etkinlestirildi ve yeniden derlendi [Ctrl+Z ile geri alinabilir]."), *Mesh->GetName());
+	UE_LOG(LogOmbolix, Log, TEXT("%s"), *Res.Message);
+	return Res;
+}
+
 FString FOmbolixAssetAuditor::SeverityToString(EOmbolixAuditSeverity Severity)
 {
 	switch (Severity)

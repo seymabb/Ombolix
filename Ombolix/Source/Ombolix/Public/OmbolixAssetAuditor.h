@@ -32,6 +32,14 @@ struct FOmbolixTextureOptimizeResult
 	float EstimatedSavingsMB = 0.0f;
 };
 
+struct FOmbolixBatchOptimizeResult
+{
+	bool bSuccess = false;
+	int32 OptimizedCount = 0;
+	float TotalEstimatedSavingsMB = 0.0f;
+	FString Message;
+};
+
 DECLARE_DELEGATE_OneParam(FOnOmbolixAssetAuditComplete, const TArray<FOmbolixAuditFinding>& /*Findings*/);
 
 class UTexture2D;
@@ -59,6 +67,12 @@ public:
 
 	/** Direct UTexture2D overload sharing the exact same FScopedTransaction optimization path. */
 	static FOmbolixTextureOptimizeResult OptimizeTextureMaxSize(UTexture2D* Tex, int32 TargetMaxSize);
+
+	/** Optimizes multiple textures inside a SINGLE FScopedTransaction (one Ctrl+Z undoes all). */
+	static FOmbolixBatchOptimizeResult BatchOptimizeTextures(const TArray<FString>& AssetPaths, int32 TargetMaxSize);
+
+	/** Enables Nanite on a StaticMesh inside an FScopedTransaction + Modify() + Build(). */
+	static FOmbolixTextureOptimizeResult EnableNaniteForStaticMesh(const FString& AssetPath);
 
 	/** Formats findings into compact JSON summary suitable for Gemini [UE_CONTEXT]. */
 	static FString FormatAuditSummaryJson(const TArray<FOmbolixAuditFinding>& Findings);

@@ -29,7 +29,8 @@ public class Ombolix : ModuleRules
 				"AssetRegistry",
 				"ContentBrowser",
 				"Projects",
-				"BlueprintGraph"
+				"BlueprintGraph",
+				"ImageWrapper"
 			}
 		);
 	}

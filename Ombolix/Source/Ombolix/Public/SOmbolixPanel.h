@@ -27,6 +27,7 @@ private:
 	FReply OnRestartBackendClicked();
 	FReply OnRunPerformanceAuditClicked();
 	FReply OnExportAuditReportClicked();
+	FReply OnAnalyzeViewportClicked();
 	void RefreshBackendStatus();
 	void PopulateAuditFindings(const TArray<FOmbolixAuditFinding>& Findings);
 	void ExecuteAndDisplayAction(const FString& ActionJson);

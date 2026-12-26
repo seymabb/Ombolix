@@ -5,9 +5,14 @@
 #include "Engine/PointLight.h"
 #include "Engine/Selection.h"
 #include "Engine/SpotLight.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerStart.h"
+#include "GameFramework/Volume.h"
+#include "GameFramework/WorldSettings.h"
 #include "ScopedTransaction.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
@@ -362,6 +367,11 @@ FOmbolixActionResult FOmbolixActionExecutor::ExecuteActionJson(const FString& Ac
 		}
 
 		return DuplicateSelectedActors(Offset, Count);
+	}
+
+	if (ActionName.Equals(TEXT("organize_scene_outliner"), ESearchCase::IgnoreCase))
+	{
+		return OrganizeSceneOutliner();
 	}
 
 	Result.Message = FString::Printf(TEXT("Bilinmeyen veya desteklenmeyen aksiyon: '%s'."), *ActionName);
@@ -787,6 +797,99 @@ FOmbolixActionResult FOmbolixActionExecutor::DuplicateSelectedActors(const FVect
 	Result.bSuccess = true;
 	Result.DataJson = SerializeJsonObject(OutObj);
 	Result.Message = FString::Printf(TEXT("%d yeni aktor kopyasi olusturuldu [Ctrl+Z ile geri alinabilir]."), TotalCreated);
+
+	UE_LOG(LogOmbolix, Log, TEXT("%s"), *Result.Message);
+	return Result;
+}
+
+FOmbolixActionResult FOmbolixActionExecutor::OrganizeSceneOutliner()
+{
+	FOmbolixActionResult Result;
+	if (!IsInGameThread())
+	{
+		Result.Message = TEXT("organize_scene_outliner yalnizca GameThread uzerinde calistirilabilir.");
+		return Result;
+	}
+
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World)
+	{
+		Result.Message = TEXT("Aktif editor dunyasi bulunamadi.");
+		UE_LOG(LogOmbolix, Warning, TEXT("organize_scene_outliner failed: Editor world unavailable."));
+		return Result;
+	}
+
+	TArray<TPair<AActor*, FName>> Moves;
+	int32 LightingCount = 0;
+	int32 MeshesCount = 0;
+	int32 GameplayCount = 0;
+	int32 VolumesCount = 0;
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor) || Actor->IsA<AWorldSettings>() || !Actor->GetFolderPath().IsNone())
+		{
+			continue;
+		}
+
+		FName TargetFolder = NAME_None;
+		if (Actor->FindComponentByClass<ULightComponent>() != nullptr)
+		{
+			TargetFolder = FName(TEXT("Ombolix/Lighting"));
+			++LightingCount;
+		}
+		else if (Actor->IsA<AStaticMeshActor>())
+		{
+			TargetFolder = FName(TEXT("Ombolix/Meshes"));
+			++MeshesCount;
+		}
+		else if (Actor->IsA<AVolume>())
+		{
+			TargetFolder = FName(TEXT("Ombolix/Volumes"));
+			++VolumesCount;
+		}
+		else if (Actor->IsA<APawn>() || Actor->IsA<APlayerStart>())
+		{
+			TargetFolder = FName(TEXT("Ombolix/Gameplay"));
+			++GameplayCount;
+		}
+
+		if (!TargetFolder.IsNone())
+		{
+			Moves.Emplace(Actor, TargetFolder);
+		}
+	}
+
+	if (Moves.Num() == 0)
+	{
+		Result.bSuccess = true;
+		Result.DataJson = TEXT("{\"organized_count\":0}");
+		Result.Message = TEXT("Duzenlenecek klasorsuz aktor bulunamadi (Outliner zaten duzenli).");
+		return Result;
+	}
+
+	{
+		const FScopedTransaction Transaction(NSLOCTEXT("Ombolix", "OrganizeSceneOutliner", "Ombolix: Organize Scene Outliner"));
+		for (const TPair<AActor*, FName>& Move : Moves)
+		{
+			Move.Key->Modify();
+			Move.Key->SetFolderPath(Move.Value);
+		}
+	}
+
+	TSharedRef<FJsonObject> OutObj = MakeShared<FJsonObject>();
+	OutObj->SetNumberField(TEXT("organized_count"), Moves.Num());
+	OutObj->SetNumberField(TEXT("lighting"), LightingCount);
+	OutObj->SetNumberField(TEXT("meshes"), MeshesCount);
+	OutObj->SetNumberField(TEXT("gameplay"), GameplayCount);
+	OutObj->SetNumberField(TEXT("volumes"), VolumesCount);
+
+	Result.bSuccess = true;
+	Result.DataJson = SerializeJsonObject(OutObj);
+	Result.Message = FString::Printf(
+		TEXT("%d aktor Outliner klasorlerine duzenlendi (Lighting=%d, Meshes=%d, Gameplay=%d, Volumes=%d) [Ctrl+Z ile geri alinabilir]."),
+		Moves.Num(), LightingCount, MeshesCount, GameplayCount, VolumesCount);
 
 	UE_LOG(LogOmbolix, Log, TEXT("%s"), *Result.Message);
 	return Result;

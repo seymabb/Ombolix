@@ -21,6 +21,8 @@ class AnthropicProvider(BaseLLMProvider):
         system_prompt: str,
         user_prompt: str,
         model: Optional[str] = None,
+        image_base64: Optional[str] = None,
+        image_mime: str = "image/jpeg",
     ) -> str:
         api_key = self._api_key()
         if not api_key:
@@ -62,6 +64,8 @@ class DeepSeekProvider(BaseLLMProvider):
         system_prompt: str,
         user_prompt: str,
         model: Optional[str] = None,
+        image_base64: Optional[str] = None,
+        image_mime: str = "image/jpeg",
     ) -> str:
         api_key = self._api_key()
         if not api_key:
@@ -103,6 +107,8 @@ class OpenAIProvider(BaseLLMProvider):
         system_prompt: str,
         user_prompt: str,
         model: Optional[str] = None,
+        image_base64: Optional[str] = None,
+        image_mime: str = "image/jpeg",
     ) -> str:
         api_key = self._api_key()
         if not api_key:
@@ -144,6 +150,8 @@ class OllamaProvider(BaseLLMProvider):
         system_prompt: str,
         user_prompt: str,
         model: Optional[str] = None,
+        image_base64: Optional[str] = None,
+        image_mime: str = "image/jpeg",
     ) -> str:
         base_url = self._base_url()
         if not base_url:

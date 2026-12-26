@@ -36,5 +36,7 @@ class BaseLLMProvider(ABC):
         system_prompt: str,
         user_prompt: str,
         model: Optional[str] = None,
+        image_base64: Optional[str] = None,
+        image_mime: str = "image/jpeg",
     ) -> str:
         raise NotImplementedError
