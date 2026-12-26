@@ -4,6 +4,21 @@ All notable changes to **Ombolix (UE 5.8 Engineering, Performance Auditing & Und
 
 ---
 
+## [v1.0.0-rc3] — 2026-12-26
+### Fixed
+- **Clean-Room Packaging (`Ombolix/Config/FilterPlugin.ini` + `scripts/build_release.ps1`):** Added `/Config/OmbolixRules.default.json` and `/Config/Profiles/...` to `FilterPlugin.ini` so `RunUAT.bat BuildPlugin` natively bundles all JSON rule profiles, and added an automated release integrity gate verifying DLL + all 4 config JSONs before zipping. Verified via zero-compile clean-room Blueprint-only UE 5.8 project install (`ExitCode=0`, `0` profile warnings).
+- **Backend Chaos & Security Hardening (`OmbolixBackend/budget_guard.py`, `main.py`):**
+  - Fixed `HTTP 500` crash on wrong-typed/corrupted `daily_ledger.json` (`_load_ledger` strict type/NaN guard).
+  - Added `sanitize_error_text()` to redact API keys (`[REDACTED_KEY]`) and strip tracebacks from `HTTP 503` responses.
+  - Added strict Base64 `@field_validator` on `ChatRequest.viewport_image_base64` (`HTTP 422` on malformed or `> 2MB` input).
+  - Hardened `extract_proposed_action()` to strip malformed or unclosed `<OMBOLIX_ACTION>` blocks cleanly.
+
+### Added
+- **6-Scenario Backend Chaos Suite (`OmbolixBackend/tests/test_resilience.py`):** Expanded offline backend test suite to **`26 / 26` Passed**.
+- **Studio & MegaGrants Documentation Pack (`docs/`):** Added `docs/ARCHITECTURE.md`, `docs/CI_CD_INTEGRATION.md` (GitHub Actions SARIF, GitLab JUnit, Jenkins), `docs/CUSTOM_RULES_GUIDE.md`, `docs/MEGAGRANTS_APPLICATION_PACK.md`, and `docs/DEMO_VIDEO_SCRIPT.md`, all bundled into the release `.zip`.
+
+---
+
 ## [v1.0.0-rc2] — 2026-12-26
 ### Added
 - **Built-in Platform Rule Profiles (`Ombolix/Config/Profiles/`):** `PC_AAA.json`, `Mobile_VR.json`, `Indie_Strict.json` + `FOmbolixRulesConfig::LoadProfile()` + `-Profile=<Name>` flag in `UOmbolixAuditCommandlet`.

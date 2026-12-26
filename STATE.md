@@ -1,38 +1,37 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 14:20 (UTC+3)
+- **Son Güncelleme:** 26.12.2026 14:24 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
-- **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md` | **Dokümanlar:** `docs/ARCHITECTURE.md`, `docs/CI_CD_INTEGRATION.md`, `docs/CUSTOM_RULES_GUIDE.md`
+- **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md` | **Dokümanlar:** `docs/` (`5` belge: `ARCHITECTURE`, `CI_CD_INTEGRATION`, `CUSTOM_RULES_GUIDE`, `MEGAGRANTS_APPLICATION_PACK`, `DEMO_VIDEO_SCRIPT`)
 
 ---
 
 ## 1. Doğrulanmış Mevcut Durum
 
 - **Çalışma Modeli:** Faz-Otonom Döngü aktif (`AGENTS.md` + `.agents/rules/ombolix-engineering.md`).
-- **Git Deposu:** Yerel `main` dalı aktif (`v1.0.0-rc2` -> Clean-Room `a5e4b43` -> Backend Kaos `aacb43d` -> Stüdyo Doküman Paketi); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
-- **Backend (`v0.3.0` + Vision + Budget Shield + Chaos-Hardened):** `OmbolixBackend` — **`26/26` `pytest` (`0.71s`, `ExitCode=0`)** (`20` API/bütçe testi + `6` kaos/dayanıklılık senaryosu). Yakalanıp düzeltilen 4 gerçek açık: (1) bozuk/yanlış tipli `daily_ledger.json` HTTP 500 çökmesi, (2) 503 hata metninde API anahtarı sızıntısı (`sanitize_error_text`), (3) geçersiz Base64 `viewport_image_base64` doğrulama eksikliği (`@field_validator`), (4) yarım/kapanmamış `<OMBOLIX_ACTION>` etiket sızıntısı.
+- **Git Deposu:** Yerel `main` dalı aktif — **`v1.0.0-rc3`** (tagged); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
+- **Backend (`v0.3.0` + Vision + Budget Shield + Chaos-Hardened):** `OmbolixBackend` — **`26/26` `pytest` (`0.86s`, `ExitCode=0`)** (`20` API/bütçe + `6` kaos senaryosu).
 - **UE5 Ortamı:** Unreal Engine **5.8.4** (`C:\Program Files\Epic Games\UE_5.8`), Visual Studio **18 Insiders** / **MSVC 14.52.37025** + Windows SDK `10.0.26100.0`.
 - **Hedef Proje:** `C:\Users\adems\Documents\Unreal Projects\OMBOLIX_DarkFantasy_Demo\OMBOLIX_DarkFantasy_Demo.uproject`
-- **Bağımsız Dağıtım & Release Arşivi (Clean-Room Doğrulandı):**
-  - `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`** (`1m 8s`, `BUILD SUCCESSFUL`).
-  - `Saved/Releases/Ombolix_v1.0.0-rc2_UE5.8_Win64.zip` (`17,418,997` bayt, `SHA256: d1a53b7cbae83e4b6249b8d92983a817d640244d3e831abe579d1d7927abb6d7`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`).
-  - **Clean-Room Sıfır Blueprint-Only Proje Testi:** C++ derlemesi yapılmadan yalnızca `.zip` açılarak `-run=OmbolixAudit -Profile=Mobile_VR` -> **`CLEAN_COMMANDLET_EXIT_CODE=0`**, `Mobile_VR.json` paket içinden uyarısız okundu, `6` çıktı dosyası (`.json`, `.md`, `.html`, `.sarif`, `.junit.xml`, `baseline.json`) üretildi ve test dizini temizlendi.
+- **Final Dağıtım & Release Arşivi (`v1.0.0-rc3` — Clean-Room & Güvenlik Doğrulandı):**
+  - `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`** (`BUILD SUCCESSFUL`).
+  - `Saved/Releases/Ombolix_v1.0.0-rc3_UE5.8_Win64.zip` (`17,442,180` bayt, `SHA256: edc8c5424e1c3afe3a4307966778ab5d122c54646d4133e04e77abdf905e9014`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`).
+  - **Clean-Room Sıfır Blueprint-Only Proje Testi:** C++ derlemesi olmadan `-run=OmbolixAudit -Profile=Mobile_VR` -> **`ExitCode=0`**, `0` profil uyarısı, `6` çıktı dosyası.
 - **Headless UE5 Testleri:** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`52` test: `48` succeeded + `4` warnings, **`0 Failed`**; eklentinin **`28/28`** `Ombolix.*` testi tam `Success`).
 - **Canlı CI/CD Profil Karşılaştırması:** Default (`Indie_Strict`): **`82/100`** (`16` bulgu) vs `-Profile=Mobile_VR`: **`5/100`** (`31` bulgu: `1` Kritik, `30` Uyarı).
 
 ---
 
-## 2. Tamamlanan Fazlar (Faz 0 – Faz 11 `v1.0.0-rc2` Tamamı Mühürlendi)
+## 2. Tamamlanan Fazlar ve Görevler (Faz 0 – Faz 11 + Görev 1–4 `v1.0.0-rc3`)
 
-- **Faz 0 – Faz 10 (`v1.0.0-rc1`):** Tüm çekirdek eklenti modülleri, 8 `FScopedTransaction` aksiyonu, VRAM/Mesh/Material/Blueprint/Level/ReferenceGraph/Packaging denetçileri, Multimodal Vision, Runtime Profiler, Sağlık Skoru, API Bütçe Kalkanı, Rules Engine, SARIF 2.1 + JUnit XML.
-- **Faz 11 (`v1.0.0-rc2` — Platform Profilleri, Kalan Pozitif Testler, Release Paketleyici & CI Sertleştirme):**
-  - **Adım 11.1.1:** `PC_AAA.json`, `Mobile_VR.json`, `Indie_Strict.json` + `LoadProfile()` + Commandlet `-Profile=<Name>` (`Build.bat` `ExitCode=0`, `9.00s`).
-  - **Adım 11.2.1:** `BuiltInProfiles`, `RedirectorDetection`, `LargeAudioStreamingWarning` eklendi; `AuditSoundWaveObject` senkron BINKA DDC cook tetiklemeyecek şekilde düzeltildi -> `52` headless test (`28/28` `Ombolix.*` `Success`, `0 Failed`) + `-Profile=Mobile_VR` canlı doğrulandı.
-  - **Adım 11.3.1:** `scripts/build_release.ps1` + sertleştirilmiş `.github/workflows/ci.yml` + `RunUAT.bat BuildPlugin` (`0`) + temiz release `.zip`/`.sha256` (`SECRET_SCAN_CLEAN=True`).
-  - **Adım 11.4.1:** `CHANGELOG.md`, `README.md`, `STATE.md`, `v1.0.0-rc2` commit + annotated tag.
+- **Faz 0 – Faz 11 (`v1.0.0-rc2`):** Tüm çekirdek eklenti modülleri, 8 `FScopedTransaction` aksiyonu, 4 gerçek `UndoTransaction` çözücüsü, VRAM/Mesh/Material/Blueprint/Level/ReferenceGraph/Packaging denetçileri, Multimodal Vision, Runtime Profiler, Sağlık Skoru, API Bütçe Kalkanı, Platform Profilleri, SARIF 2.1 + JUnit XML.
+- **Görev 1 (Clean-Room ZIP Doğrulaması — `a5e4b43`):** `FilterPlugin.ini` JSON profil paketi düzeltmesi + `build_release.ps1` bütünlük kapısı + sıfır Blueprint-only proje kanıtı.
+- **Görev 2 (Backend Kaos & Dayanıklılık — `aacb43d`):** 6 kaos senaryosu (`26/26` `pytest`) + 4 gerçek güvenlik/çökme yaması (`budget_guard` tip/NaN koruması, `sanitize_error_text` anahtar maskeleme, Base64 doğrulayıcı, bozuk `<OMBOLIX_ACTION>` temizliği).
+- **Görev 3 (Stüdyo Doküman Paketi — `61c9400`):** `docs/ARCHITECTURE.md`, `docs/CI_CD_INTEGRATION.md`, `docs/CUSTOM_RULES_GUIDE.md` + link/JSON doğrulama.
+- **Görev 4 (MegaGrants Paketi, Demo Senaryosu & Final `v1.0.0-rc3`):** `docs/MEGAGRANTS_APPLICATION_PACK.md`, `docs/DEMO_VIDEO_SCRIPT.md`, güncellenen `README.md`/`CHANGELOG.md`, `test_resilience.py` sentetik anahtar false-positive düzeltmesi, `Ombolix_v1.0.0-rc3_UE5.8_Win64.zip` + `.sha256` + `v1.0.0-rc3` tag.
 
 ---
 
 ## 3. Sıradaki Tek Adım (Onay Bekliyor)
 
-- **`Ombolix v1.0.0-rc2`** yerel Git'e ve `v1.0.0-rc2` etiketine mühürlendi, dağıtılabilir `.zip` + `.sha256` üretildi. Artık GitHub'a `git push --follow-tags` ile yayınlamaya veya 10 Ocak'taki UI makyajı + ücretli sağlayıcı aktivasyonuna geçmeye %100 hazır.
+- **`Ombolix v1.0.0-rc3`** yerel Git'e ve `v1.0.0-rc3` etiketine mühürlendi. Başvuru öncesi kalan tek insan adımları: GitHub'a `git push --follow-tags`, Lyra/GPU canlı benchmark ölçümü (`[PENDING: LIVE_GPU_OR_LYRA_BENCHMARK]`) ve `docs/DEMO_VIDEO_SCRIPT.md` ile 3 dakikalık demo video kaydı.

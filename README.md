@@ -109,6 +109,8 @@ OLLAMA_BASE_URL=
 - [**System Architecture (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md) — Two-layer design (Zero-AI UE 5.8 C++ Engine vs. Optional Multimodal AI & Undo-Safe Action Layer) and security/privacy guarantees.
 - [**Studio CI/CD Integration (`docs/CI_CD_INTEGRATION.md`)**](docs/CI_CD_INTEGRATION.md) — `UOmbolixAuditCommandlet` CLI flags, exit codes, SARIF/JUnit artifacts, and copy-paste pipelines for GitHub Actions, GitLab CI, and Jenkins.
 - [**Custom Rules & Profiles Guide (`docs/CUSTOM_RULES_GUIDE.md`)**](docs/CUSTOM_RULES_GUIDE.md) — Complete JSON schema, side-by-side comparison of `Mobile_VR`, `Indie_Strict`, and `PC_AAA`, and `-RulesFile` override workflow.
+- [**Epic MegaGrants Application Pack (`docs/MEGAGRANTS_APPLICATION_PACK.md`)**](docs/MEGAGRANTS_APPLICATION_PACK.md) — 100/300-word pitches, verified engineering proof table, `$20,000` milestone budget, and pre-submission checklist.
+- [**180-Second Demo Video Script (`docs/DEMO_VIDEO_SCRIPT.md`)**](docs/DEMO_VIDEO_SCRIPT.md) — Shot-by-shot 3-minute recording flow covering offline auditing, `Ctrl+Z` solvers, CI/CD profiles, and optional Vision.
 - [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) — Sealed release history and verified benchmarks.
 
 ---

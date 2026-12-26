@@ -48,18 +48,29 @@ Get-ChildItem -Path $BackendSrc -Recurse -Force | ForEach-Object {
     }
 }
 
-# 3. Copy root docs
+# 3. Copy root docs & studio guides
 Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination $StagingDir -Force
 Copy-Item -Path (Join-Path $RepoRoot "README.md") -Destination $StagingDir -Force
+if (Test-Path (Join-Path $RepoRoot "CHANGELOG.md")) {
+    Copy-Item -Path (Join-Path $RepoRoot "CHANGELOG.md") -Destination $StagingDir -Force
+}
+if (Test-Path (Join-Path $RepoRoot "docs")) {
+    Copy-Item -Path (Join-Path $RepoRoot "docs") -Destination $StagingDir -Recurse -Force
+}
 
-# 3b. Integrity Gate: Ensure precompiled DLL and all studio rule profiles exist in release package
+# 3b. Integrity Gate: Ensure precompiled DLL, rule profiles, and docs exist in release package
 $RequiredRelPaths = @(
     "Ombolix\Ombolix.uplugin",
     "Ombolix\Binaries\Win64\UnrealEditor-Ombolix.dll",
     "Ombolix\Config\OmbolixRules.default.json",
     "Ombolix\Config\Profiles\PC_AAA.json",
     "Ombolix\Config\Profiles\Mobile_VR.json",
-    "Ombolix\Config\Profiles\Indie_Strict.json"
+    "Ombolix\Config\Profiles\Indie_Strict.json",
+    "docs\ARCHITECTURE.md",
+    "docs\CI_CD_INTEGRATION.md",
+    "docs\CUSTOM_RULES_GUIDE.md",
+    "docs\MEGAGRANTS_APPLICATION_PACK.md",
+    "docs\DEMO_VIDEO_SCRIPT.md"
 )
 foreach ($reqRel in $RequiredRelPaths) {
     $reqFull = Join-Path $StagingDir $reqRel

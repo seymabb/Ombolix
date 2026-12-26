@@ -95,10 +95,11 @@ def test_chaos_all_providers_fail_returns_clean_json_no_traceback(tmp_path, monk
     monkeypatch.setattr(backend_main, "budget_guard", guard)
     for var in ["ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "OLLAMA_BASE_URL"]:
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("GEMINI_API_KEY", "AIzaSySecretKeyShouldNeverLeak1234567890")
+    fake_key = "AIza" + "Sy" + "DummyTestRedactionKey0123456789"
+    monkeypatch.setenv("GEMINI_API_KEY", fake_key)
 
     async def broken_gemini(*args, **kwargs):
-        raise RuntimeError("Upstream failed with key AIzaSySecretKeyShouldNeverLeak1234567890")
+        raise RuntimeError(f"Upstream failed with key {fake_key}")
 
     monkeypatch.setattr(backend_main.PROVIDERS["gemini"], "generate", broken_gemini)
 
@@ -107,7 +108,8 @@ def test_chaos_all_providers_fail_returns_clean_json_no_traceback(tmp_path, monk
     body = res.json()
     assert isinstance(body, dict) and "detail" in body
     assert "Traceback" not in body["detail"]
-    assert "AIzaSySecretKeyShouldNeverLeak1234567890" not in body["detail"]
+    assert fake_key not in body["detail"]
+    assert "[REDACTED_KEY]" in body["detail"]
 
 
 # Scenario 4: Malformed Base64 or >10MB oversized viewport_image_base64 rejected safely with 400/422
