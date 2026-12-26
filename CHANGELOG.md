@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to **Ombolix (UE 5.8 Engineering, Performance Auditing & Undo-Safe Automation Plugin)** are documented in this file.
+
+---
+
+## [v1.0.0-rc2] — 2026-12-26
+### Added
+- **Built-in Platform Rule Profiles (`Ombolix/Config/Profiles/`):** `PC_AAA.json`, `Mobile_VR.json`, `Indie_Strict.json` + `FOmbolixRulesConfig::LoadProfile()` + `-Profile=<Name>` flag in `UOmbolixAuditCommandlet`.
+- **Full Packaging Positive Stress Tests (`28/28 Ombolix.*`):** Added `Ombolix.Rules.BuiltInProfiles`, `Ombolix.Stress.RedirectorDetection`, and `Ombolix.Stress.LargeAudioStreamingWarning`.
+- **Automated Release Packager (`scripts/build_release.ps1`):** Assembles `Saved/Releases/Ombolix_v1.0.0-rc2_UE5.8_Win64.zip` + `.sha256` with automated `.env` and secret-key leak blocking.
+- **Hardened GitHub Actions CI (`.github/workflows/ci.yml`):** Added `Ombolix.uplugin` + `Ombolix/Config/**/*.json` JSON validation and secret leak scan.
+
+### Fixed
+- **`OmbolixPackagingAuditor::AuditSoundWaveObject`:** Replaced `USoundWave::GetResourceSizeBytes()` with `RawPCMDataSize` + package disk size lookup to prevent synchronous BINKA DDC cooking during audits.
+
+### Verified
+- `52` headless UE 5.8.4 tests (`28/28` `Ombolix.*` `Success`, `0 Failed`), `20/20` `pytest`, live `-Profile=Mobile_VR` (`5/100`) vs default (`82/100`), `RunUAT.bat BuildPlugin` (`ExitCode=0`), release `.zip` (`17,422,591 B`, `SECRET_SCAN_CLEAN=True`).
+
+---
+
+## [v1.0.0-rc1] — 2026-12-26 (`809305c`)
+- **Studio Rules Engine (`FOmbolixRulesConfig` + `Config/OmbolixRules.default.json`):** Customizable thresholds with `-RulesFile=<path>` and field-level safe JSON fallback.
+- **Physics, Audio & Packaging Auditor (`FOmbolixPackagingAuditor`):** Chaos Physics `CTF_UseComplexAsSimple` (`Critical`) + `FixComplexCollisionToDefault` (single `FScopedTransaction`, real `UndoTransaction` verified), `UObjectRedirector` (`Warning`), non-streaming `USoundWave` (`Warning`).
+- **Industry-Standard CI Exports (`FOmbolixReportExporter`):** `SARIF 2.1.0` (`ombolix_ci_report.sarif`) + `JUnit XML` (`ombolix_ci_report.junit.xml`).
+
+---
+
+## [v0.9.0] — 2026-12-26 (`72c9320`)
+- **Real-Time Frame-Time Telemetry (`FOmbolixRuntimeProfiler`):** `CaptureCurrentFrameSample`, `AnalyzeSamples` (`AvgFps`, `P95FrameMs`, `>16.67ms` `SpikeCount`, `BottleneckType`), AI & report integration.
+- **Auto-Fix Solvers (`FScopedTransaction`):** `BatchFixTextureMipmaps`, `OptimizeOverlappingMovableLights`, and `fix_overlapping_lights` action (8 total actions, real `UndoTransaction` verified).
+- **API Budget Shield (`OmbolixBackend/budget_guard.py`):** Daily USD budget tracking (`GET /api/v1/budget`) with automatic fallback to free `gemini`/`ollama` on overrun or paid-provider error.
+- **Scale Stress Proof:** `1,000`-finding scoring + JSON summary completed in `0.163 ms`.
+
+---
+
+## [v0.8.2] — 2026-12-26 (`a736031`)
+- **Red-Team Hardening & Live E2E:** Hardened `OmbolixHttpClient.cpp` callbacks with `IsInGameThread()` / `AsyncTask`, verified real `GEditor->UndoTransaction` on transient textures, verified positive `Event Tick -> DynamicCast/GetAllActorsOfClass` `Critical` detection, verified live `uvicorn` + Gemini Vision `HTTP 200` E2E, and proved `-MaxAllowedWarnings=0` CI `ExitCode=1`.
+
+---
+
+## [v0.8.1] — 2026-12-26 (`258a488`)
+- **Calibrated UE5 Scoring:** Raised Reference Graph thresholds (`>= 250 MB` / `>= 150` refs `Critical`, `>= 100 MB` / `>= 80` refs `Warning`), added `35`-point per-category penalty cap in `FOmbolixBenchmarkTracker`, and added `Ombolix.Audit.LevelAuditorShadowOverlap`.
+
+---
+
+## [v0.8.0] — 2026-12-26 (`a38b4fd`)
+- **Level Auditor, Health Score & CI/CD Commandlet:** Added `FOmbolixLevelAuditor` (VSM shadow overlap + static mesh tick detection/fix), `FOmbolixBenchmarkTracker` (`0–100` score + `baseline.json` delta), and `UOmbolixAuditCommandlet` (`-run=OmbolixAudit`).
+
+---
+
+## [v0.7.0] — 2026-12-26 (`3318350`)
+- **Multimodal Viewport Vision, Reference Memory Graph & Batch Auto-Repair:** Added `FOmbolixViewportCapture` (`ImageWrapper` JPEG Base64 `<= 2MB`), `FOmbolixReferenceGraph` (cycle-safe BFS transitive disk weight), `BatchOptimizeTextures`, `EnableNaniteForStaticMesh`, and `organize_scene_outliner`.
+
+---
+
+## [v0.6.0] — 2026-12-26 (`8ce5de8`)
+- **Initial Sealed Baseline (Phases 0–6):** Core UE 5.8.4 C++20 plugin (`UOmbolixSettings`, `FOmbolixBackendManager`, `FOmbolixHttpClient`, `FOmbolixActionExecutor`, `FOmbolixAssetAuditor`, `FOmbolixBlueprintAnalyzer`, `FOmbolixReferenceGuard`, `FOmbolixReportExporter`, `SOmbolixPanel`), multi-provider `OmbolixBackend`, MIT `LICENSE`, `README.md`, `MEGAGRANTS_PITCH.md`, and offline `pytest` CI.

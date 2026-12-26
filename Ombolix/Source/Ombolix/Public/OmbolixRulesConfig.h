@@ -23,6 +23,9 @@ public:
 	 */
 	static FOmbolixAuditRules LoadRules(const FString& OptionalPath = FString());
 
+	/** Loads a built-in platform profile (PC_AAA, Mobile_VR, Indie_Strict) from Ombolix/Config/Profiles/<ProfileName>.json. */
+	static FOmbolixAuditRules LoadProfile(const FString& ProfileName, bool* OutFoundProfile = nullptr);
+
 	/** Returns active process-wide rules (loaded lazily from ProjectConfigDir/OmbolixRules.json or overridden by Commandlet -RulesFile). */
 	static const FOmbolixAuditRules& GetActiveRules();
 

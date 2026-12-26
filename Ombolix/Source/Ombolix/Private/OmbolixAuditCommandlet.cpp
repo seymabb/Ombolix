@@ -48,7 +48,24 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 
 	FString RulesFile;
 	FParse::Value(*Params, TEXT("RulesFile="), RulesFile);
-	FOmbolixRulesConfig::SetActiveRules(FOmbolixRulesConfig::LoadRules(RulesFile));
+	RulesFile = RulesFile.TrimQuotes().TrimStartAndEnd();
+
+	FString ProfileName;
+	FParse::Value(*Params, TEXT("Profile="), ProfileName);
+	ProfileName = ProfileName.TrimQuotes().TrimStartAndEnd();
+
+	if (!RulesFile.IsEmpty())
+	{
+		FOmbolixRulesConfig::SetActiveRules(FOmbolixRulesConfig::LoadRules(RulesFile));
+	}
+	else if (!ProfileName.IsEmpty())
+	{
+		FOmbolixRulesConfig::SetActiveRules(FOmbolixRulesConfig::LoadProfile(ProfileName));
+	}
+	else
+	{
+		FOmbolixRulesConfig::SetActiveRules(FOmbolixRulesConfig::LoadRules());
+	}
 
 	if (!IFileManager::Get().MakeDirectory(*OutputDir, true))
 	{

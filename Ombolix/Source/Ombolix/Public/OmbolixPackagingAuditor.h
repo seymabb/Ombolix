@@ -4,6 +4,8 @@
 #include "OmbolixAssetAuditor.h"
 
 class UBodySetup;
+class UObjectRedirector;
+class USoundWave;
 class UStaticMesh;
 
 class FOmbolixPackagingAuditor
@@ -21,6 +23,24 @@ public:
 	static void AuditBodySetupCollision(
 		UBodySetup* BodySetup,
 		int32 TriangleCount,
+		const FString& AssetName,
+		const FString& AssetPath,
+		FName PackageName,
+		TArray<FOmbolixAuditFinding>& OutFindings
+	);
+
+	/** Direct UObjectRedirector inspection (shared by /Game scan and transient stress tests). */
+	static void AuditRedirectorObject(
+		UObjectRedirector* Redirector,
+		const FString& AssetName,
+		const FString& AssetPath,
+		FName PackageName,
+		TArray<FOmbolixAuditFinding>& OutFindings
+	);
+
+	/** Direct USoundWave streaming/RAM inspection (shared by /Game scan and transient stress tests). */
+	static void AuditSoundWaveObject(
+		USoundWave* Wave,
 		const FString& AssetName,
 		const FString& AssetPath,
 		FName PackageName,

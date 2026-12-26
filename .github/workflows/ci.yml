@@ -31,3 +31,26 @@ jobs:
 
       - name: Run offline pytest suite
         run: python -m pytest -v tests/
+
+      - name: Validate UE5 plugin JSON & scan for secret leaks
+        working-directory: .
+        run: |
+          python - <<'PY'
+          import json, pathlib, re, sys
+          root = pathlib.Path(".")
+          json_targets = [root / "Ombolix" / "Ombolix.uplugin"] + list((root / "Ombolix" / "Config").rglob("*.json"))
+          for p in json_targets:
+              json.loads(p.read_text(encoding="utf-8"))
+              print(f"JSON OK: {p}")
+          assert not (root / "OmbolixBackend" / ".env").exists(), ".env must never be committed!"
+          secret_re = re.compile(r"AQ\.Ab8RN6|AIzaSy[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}")
+          for p in root.rglob("*"):
+              if not p.is_file() or ".git" in p.parts:
+                  continue
+              if p.suffix.lower() in {".py", ".json", ".md", ".h", ".cpp", ".cs", ".uplugin", ".yml", ".ps1", ".bat"}:
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  if secret_re.search(txt):
+                      print(f"SECRET LEAK DETECTED: {p}", file=sys.stderr)
+                      sys.exit(1)
+          print("CI HYGIENE CHECK PASSED")
+          PY

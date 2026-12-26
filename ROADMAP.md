@@ -171,5 +171,19 @@
 ## Faz 10.3 — Endüstri Standardı CI Çıktıları (`SARIF 2.1` + `JUnit XML`)
 - **Adım 10.3.1 (`OmbolixReportExporter` + `OmbolixAuditCommandlet`):** `ExportSarif` (SARIF 2.1.0) + `ExportJUnitXml` (XML kaçışlı `<testsuite>`/`<testcase>`/`<failure>`) -> Commandlet her koşumda `ombolix_ci_report.sarif` ve `ombolix_ci_report.junit.xml` üretir.
 
-## Faz 10.4 — Headless Stres Testleri + Canlı Commandlet SARIF/JUnit + `BuildPlugin` + `v1.0.0-rc1`
+## Faz 10.4 — Headless Stres Testleri + Canlı Commandlet SARIF/JUnit + `BuildPlugin` + `v1.0.0-rc1` (Tamamlandı)
 - **Adım 10.4.1 (`OmbolixAutomationTests.cpp`):** `Rules.CustomOverrideAndFallback`, `Stress.ComplexCollisionFixAndUndo`, `Export.SarifAndJUnitValid` -> `Build.bat`, `pytest`, headless `25/25` `Ombolix.*` testi, canlı `-run=OmbolixAudit` SARIF/JUnit kanıtı, `RunUAT.bat BuildPlugin` + `v1.0.0-rc1` commit.
+
+---
+
+## Faz 11.1 — Hazır Platform Kural Profilleri (`Config/Profiles/`) (Aktif Faz)
+- **Adım 11.1.1:** `PC_AAA.json`, `Mobile_VR.json`, `Indie_Strict.json` + `FOmbolixRulesConfig::LoadProfile(ProfileName)` + `UOmbolixAuditCommandlet` `-Profile=<Name>` (`-RulesFile` öncelikli).
+
+## Faz 11.2 — Kalan 2 Pozitif Test Kolu (`Redirector`, `Audio`, `Profiles`)
+- **Adım 11.2.1:** `Ombolix.Rules.BuiltInProfiles`, `Ombolix.Stress.RedirectorDetection`, `Ombolix.Stress.LargeAudioStreamingWarning` -> headless `28/28` `Ombolix.*` `Success` + canlı `-run=OmbolixAudit -Profile=Mobile_VR` skor farkı kanıtı.
+
+## Faz 11.3 — Tek Komutluk Release Paketleyici & CI Sertleştirme
+- **Adım 11.3.1 (`scripts/build_release.ps1` + `.github/workflows/ci.yml`):** Temiz `Saved/Releases/Ombolix_v1.0.0-rc2_UE5.8_Win64.zip` + `.sha256` üretimi, otomatik `.env`/sır sızıntı taraması ve CI JSON/uplugin/sır kontrolü.
+
+## Faz 11.4 — `CHANGELOG.md` + `v1.0.0-rc2` Git Mühürleme & Tag
+- **Adım 11.4.1:** `CHANGELOG.md` (`v0.6.0` -> `v1.0.0-rc2`), `README.md`/`STATE.md`, `pytest`, temiz commit + `git tag -a v1.0.0-rc2`.

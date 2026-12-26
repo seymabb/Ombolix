@@ -133,48 +133,79 @@ TArray<FOmbolixAuditFinding> FOmbolixPackagingAuditor::ScanProjectPackaging(int3
 		for (int32 i = 0; i < Limit; ++i)
 		{
 			USoundWave* Wave = Cast<USoundWave>(Sounds[i].GetAsset());
-			if (!IsValid(Wave))
-			{
-				continue;
-			}
-			if (Wave->IsStreaming())
-			{
-				continue;
-			}
-
-			// Estimate memory footprint from disk package size or PCM/resource size
-			double SizeMB = static_cast<double>(Wave->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal)) / (1024.0 * 1024.0);
-			if (SizeMB <= 0.01)
-			{
-				FString Filename;
-				if (FPackageName::TryConvertLongPackageNameToFilename(Sounds[i].PackageName.ToString(), Filename, FPackageName::GetAssetPackageExtension()))
-				{
-					const int64 DiskBytes = IFileManager::Get().FileSize(*Filename);
-					if (DiskBytes > 0)
-					{
-						SizeMB = static_cast<double>(DiskBytes) / (1024.0 * 1024.0);
-					}
-				}
-			}
-
-			if (SizeMB >= static_cast<double>(Rules.MaxNonStreamingAudioMB) || Wave->Duration >= 30.0f)
-			{
-				FOmbolixAuditFinding F;
-				F.Severity = EOmbolixAuditSeverity::Warning;
-				F.Category = TEXT("Audio");
-				F.AssetPath = Sounds[i].GetObjectPathString();
-				F.PackageName = Sounds[i].PackageName;
-				F.Summary = FString::Printf(
-					TEXT("%s: Streaming kapali buyuk ses dosyasi (~%.2f MB, %.1fs) — yuksek RAM tuketimi."),
-					*Sounds[i].AssetName.ToString(), SizeMB, Wave->Duration);
-				F.RecommendedFix = TEXT("SoundWave LoadingBehavior ayarini Streaming / PrimeOnLoad olarak degistirin.");
-				Findings.Add(MoveTemp(F));
-			}
+			AuditSoundWaveObject(Wave, Sounds[i].AssetName.ToString(), Sounds[i].GetObjectPathString(), Sounds[i].PackageName, Findings);
 		}
 	}
 
 	UE_LOG(LogOmbolix, Log, TEXT("PackagingAuditor completed -> %d findings."), Findings.Num());
 	return Findings;
+}
+
+void FOmbolixPackagingAuditor::AuditRedirectorObject(
+	UObjectRedirector* Redirector,
+	const FString& AssetName,
+	const FString& AssetPath,
+	FName PackageName,
+	TArray<FOmbolixAuditFinding>& OutFindings)
+{
+	if (!IsValid(Redirector))
+	{
+		return;
+	}
+
+	FOmbolixAuditFinding F;
+	F.Severity = EOmbolixAuditSeverity::Warning;
+	F.Category = TEXT("Packaging");
+	F.AssetPath = AssetPath.IsEmpty() ? Redirector->GetPathName() : AssetPath;
+	F.PackageName = PackageName.IsNone() ? Redirector->GetOutermost()->GetFName() : PackageName;
+	F.Summary = FString::Printf(
+		TEXT("%s: Temizlenmemis UObjectRedirector kalintisi (paketleme/referans sisirme riski)."),
+		*(AssetName.IsEmpty() ? Redirector->GetName() : AssetName));
+	F.RecommendedFix = TEXT("Content Browser'da 'Fix Up Redirectors in Folder' calistirin.");
+	OutFindings.Add(MoveTemp(F));
+}
+
+void FOmbolixPackagingAuditor::AuditSoundWaveObject(
+	USoundWave* Wave,
+	const FString& AssetName,
+	const FString& AssetPath,
+	FName PackageName,
+	TArray<FOmbolixAuditFinding>& OutFindings)
+{
+	if (!IsValid(Wave) || Wave->IsStreaming())
+	{
+		return;
+	}
+
+	const FOmbolixAuditRules& Rules = FOmbolixRulesConfig::GetActiveRules();
+	// Avoid calling GetResourceSizeBytes() on USoundWave (it can trigger synchronous BINKA DDC cook on uncooked waves).
+	double SizeMB = static_cast<double>(FMath::Max(0, Wave->RawPCMDataSize)) / (1024.0 * 1024.0);
+	if (SizeMB <= 0.01 && !PackageName.IsNone())
+	{
+		FString Filename;
+		if (FPackageName::TryConvertLongPackageNameToFilename(PackageName.ToString(), Filename, FPackageName::GetAssetPackageExtension()))
+		{
+			const int64 DiskBytes = IFileManager::Get().FileSize(*Filename);
+			if (DiskBytes > 0)
+			{
+				SizeMB = static_cast<double>(DiskBytes) / (1024.0 * 1024.0);
+			}
+		}
+	}
+
+	if (SizeMB >= static_cast<double>(Rules.MaxNonStreamingAudioMB) || Wave->Duration >= 30.0f)
+	{
+		FOmbolixAuditFinding F;
+		F.Severity = EOmbolixAuditSeverity::Warning;
+		F.Category = TEXT("Audio");
+		F.AssetPath = AssetPath.IsEmpty() ? Wave->GetPathName() : AssetPath;
+		F.PackageName = PackageName.IsNone() ? Wave->GetOutermost()->GetFName() : PackageName;
+		F.Summary = FString::Printf(
+			TEXT("%s: Streaming kapali buyuk ses dosyasi (~%.2f MB, %.1fs) — yuksek RAM tuketimi."),
+			*(AssetName.IsEmpty() ? Wave->GetName() : AssetName), SizeMB, Wave->Duration);
+		F.RecommendedFix = TEXT("SoundWave LoadingBehavior ayarini Streaming / PrimeOnLoad olarak degistirin.");
+		OutFindings.Add(MoveTemp(F));
+	}
 }
 
 int32 FOmbolixPackagingAuditor::FixComplexCollisionToDefault(const TArray<UBodySetup*>& BodySetups)

@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.8.4-0E1128.svg)](#verified-engineering-evidence)
-[![UE5 Tests](https://img.shields.io/badge/UE5%20Tests-25%2F25%20Ombolix.*-00E5FF.svg)](#verified-engineering-evidence)
+[![UE5 Tests](https://img.shields.io/badge/UE5%20Tests-28%2F28%20Ombolix.*-00E5FF.svg)](#verified-engineering-evidence)
 [![Backend CI](https://img.shields.io/badge/Backend%20Tests-20%2F20%20pytest-22C55E.svg)](.github/workflows/ci.yml)
 
 **Ombolix is not another generic chatbot sidebar.** It is an open-source (MIT) **Unreal Engine 5.8 C++20 Editor plugin** paired with a zero-terminal, multi-provider **FastAPI router** that performs deep **VRAM/Texture, StaticMesh LOD, Material shader, Level Lighting/Tick, Transitive Reference Memory Graph, and Blueprint `UEdGraph` performance audits** — plus **multimodal Viewport Vision**, **0–100 Health Score benchmarking**, **headless CI/CD Commandlet reporting**, and **human-approved, single-`Ctrl+Z` (`FScopedTransaction`) scene & asset optimizations** directly inside the Editor.
@@ -65,9 +65,9 @@ All checks below were executed directly on **Unreal Engine 5.8.4** (`MSVC 14.52.
 
 | Verification Gate | Command / Scope | Result |
 | :--- | :--- | :--- |
-| **Headless UE 5.8.4 Automation Suite** | `UnrealEditor-Cmd.exe ... -ExecCmds="Automation RunTests Ombolix;Quit" -NullRHI` | **`49` Tests (`25 / 25` `Ombolix.*` `Success`), `0` Failed** (`ExitCode=0`) |
-| **Live Headless CI/CD Commandlet** | `UnrealEditor-Cmd.exe ... -run=OmbolixAudit -OutputDir="..." -FailOnCritical` & `-MaxAllowedWarnings=0` | **`ExitCode=0`** (`82 / 100` calibrated score + **`10,055 B` SARIF 2.1.0** & **`3,379 B` JUnit XML**) & **`ExitCode=1`** verified on `-MaxAllowedWarnings=0` |
-| **Standalone Plugin Packaging (IWYU)** | `RunUAT.bat BuildPlugin -Plugin="...\Ombolix.uplugin" -TargetPlatforms=Win64 -Rocket` | **`BUILD SUCCESSFUL`** (`ExitCode=0`, `1m 3s`, `0` plugin C++ warnings/errors) |
+| **Headless UE 5.8.4 Automation Suite** | `UnrealEditor-Cmd.exe ... -ExecCmds="Automation RunTests Ombolix;Quit" -NullRHI` | **`52` Tests (`28 / 28` `Ombolix.*` `Success`), `0` Failed** (`ExitCode=0`) |
+| **Live Headless CI/CD Commandlet & Profiles** | `UnrealEditor-Cmd.exe ... -run=OmbolixAudit [-Profile=Mobile_VR \| -FailOnCritical \| -MaxAllowedWarnings=0]` | **Default (`Indie_Strict`): `82 / 100`** (`ExitCode=0`, SARIF 2.1 + JUnit XML) vs **`-Profile=Mobile_VR`: `5 / 100`** (`31` findings) & `-MaxAllowedWarnings=0` **`ExitCode=1`** |
+| **Standalone Packaging & Release Zip** | `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` + `scripts/build_release.ps1` | **`BUILD SUCCESSFUL`** (`ExitCode=0`) + clean `.zip` + `.sha256` (`SECRET_SCAN_CLEAN=True`) |
 | **Red-Team Positive Detection, Real Undo & Scale Proofs** | `TextureOptimizeAndUndo`, `MipmapFixAndUndo`, `OverlappingLightsFixAndUndo`, `ComplexCollisionFixAndUndo`, `Rules.CustomOverrideAndFallback`, `Export.SarifAndJUnitValid`, `ScalePerformance` (`1,000` findings) | **Real `GEditor->UndoTransaction` verified** across Textures, Mipmaps, Lights & Chaos Physics Collisions; `1,000`-finding scoring + JSON in **`0.163 ms`** |
 | **Offline Backend & Budget Shield Suite** | `python -m pytest -v tests/` (includes multimodal Vision, 8 actions, `/api/v1/budget` & automatic free fallback) | **`20 / 20` Passed** (`0.49s`, `ExitCode=0`) |
 
@@ -110,7 +110,7 @@ OLLAMA_BASE_URL=
 - **Gerçek Denetimler:** `/Game` altındaki `UTexture2D` (VRAM/Mipmap), `UStaticMesh` (LOD/Nanite), `UMaterial` (shader ifade/overdraw) ve `UBlueprint` (`UEdGraph` `Event Tick` zinciri + Cast karmaşıklığı) analizlerini editörü dondurmadan (`FTSTicker`) yapar.
 - **Tek Tıkla Geri Alınabilir Müdahale:** Tüm sahne ve doku optimizasyonları `FScopedTransaction` + `Modify()` ile sarılıdır; yapay zekânın önerdiği aksiyonlar kullanıcı onayı olmadan asla uygulanmaz.
 - **Sıfır Terminal & Tak-Çalıştır Çoklu Model:** `FOmbolixBackendManager` arka ucu otomatik başlatır; `Gemini`, `Claude`, `DeepSeek`, `OpenAI` ve yerel `Ollama` `.env` anahtarı girildiği anda devreye girer.
-- **Doğrulanmış Kalite (`v1.0.0-rc1`):** `25/25` headless UE 5.8.4 `Ombolix.*` testi (`0 Failed`, Texture/Mipmap/Light/Physics gerçek `UndoTransaction` + `0.163 ms` ölçek testi), canlı `-run=OmbolixAudit` CI/CD Commandlet (**SARIF 2.1.0** + **JUnit XML** + `82/100` kalibre skor), `20/20` `pytest` ve `RunUAT.bat BuildPlugin` (`ExitCode=0`).
+- **Doğrulanmış Kalite (`v1.0.0-rc2`):** `28/28` headless UE 5.8.4 `Ombolix.*` testi (`0 Failed`, tüm pozitif stres + gerçek `UndoTransaction` + `0.163 ms` ölçek testi), hazır platform profilleri (`PC_AAA`, `Mobile_VR`, `Indie_Strict`), canlı `-run=OmbolixAudit` (**SARIF 2.1.0** + **JUnit XML**), `20/20` `pytest`, `RunUAT.bat BuildPlugin` ve otomatik `build_release.ps1` (`.zip` + `.sha256`, `0` sır sızıntısı).
 
 ---
 

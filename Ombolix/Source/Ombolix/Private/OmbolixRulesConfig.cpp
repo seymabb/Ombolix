@@ -2,6 +2,7 @@
 #include "Ombolix.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -85,6 +86,47 @@ FOmbolixAuditRules FOmbolixRulesConfig::LoadRules(const FString& OptionalPath)
 		*TargetPath, Rules.MaxTextureDimension, Rules.MaxMaterialInstructions,
 		Rules.MaxAllowedOverlappingLights, Rules.HighPolyComplexCollisionTris);
 	return Rules;
+}
+
+FOmbolixAuditRules FOmbolixRulesConfig::LoadProfile(const FString& ProfileName, bool* OutFoundProfile)
+{
+	if (OutFoundProfile)
+	{
+		*OutFoundProfile = false;
+	}
+
+	const FString CleanName = ProfileName.TrimQuotes().TrimStartAndEnd();
+	if (CleanName.IsEmpty())
+	{
+		return FOmbolixAuditRules();
+	}
+
+	const FString FileName = CleanName.EndsWith(TEXT(".json"), ESearchCase::IgnoreCase)
+		? CleanName
+		: (CleanName + TEXT(".json"));
+
+	TArray<FString> Candidates;
+	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Ombolix")))
+	{
+		Candidates.Add(FPaths::Combine(Plugin->GetBaseDir(), TEXT("Config"), TEXT("Profiles"), FileName));
+	}
+	Candidates.Add(FPaths::Combine(FPaths::ProjectPluginsDir(), TEXT("Ombolix"), TEXT("Config"), TEXT("Profiles"), FileName));
+
+	for (const FString& Candidate : Candidates)
+	{
+		const FString FullPath = FPaths::ConvertRelativePathToFull(Candidate);
+		if (IFileManager::Get().FileExists(*FullPath))
+		{
+			if (OutFoundProfile)
+			{
+				*OutFoundProfile = true;
+			}
+			return LoadRules(FullPath);
+		}
+	}
+
+	UE_LOG(LogOmbolix, Warning, TEXT("RulesConfig: Profile '%s' not found; falling back to defaults."), *CleanName);
+	return FOmbolixAuditRules();
 }
 
 const FOmbolixAuditRules& FOmbolixRulesConfig::GetActiveRules()

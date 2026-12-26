@@ -1,0 +1,10 @@
+{
+  "max_texture_dimension": 4096,
+  "max_material_instructions": 120,
+  "max_material_texture_samples": 16,
+  "max_allowed_overlapping_lights": 3,
+  "ref_chain_critical_mb": 350.0,
+  "ref_chain_warning_mb": 150.0,
+  "high_poly_complex_collision_tris": 10000,
+  "max_non_streaming_audio_mb": 8.0
+}

@@ -34,6 +34,8 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Sound/SoundWave.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1157,6 +1159,108 @@ bool FOmbolixExportSarifAndJUnitValidTest::RunTest(const FString& Parameters)
 
 	IFileManager::Get().Delete(*SarifPath, false, true, true);
 	IFileManager::Get().Delete(*JUnitPath, false, true, true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixRulesBuiltInProfilesTest,
+	"Ombolix.Rules.BuiltInProfiles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixRulesBuiltInProfilesTest::RunTest(const FString& Parameters)
+{
+	bool bFoundMobile = false;
+	bool bFoundAAA = false;
+	bool bFoundIndie = false;
+
+	const FOmbolixAuditRules Mobile = FOmbolixRulesConfig::LoadProfile(TEXT("Mobile_VR"), &bFoundMobile);
+	const FOmbolixAuditRules AAA = FOmbolixRulesConfig::LoadProfile(TEXT("PC_AAA"), &bFoundAAA);
+	const FOmbolixAuditRules Indie = FOmbolixRulesConfig::LoadProfile(TEXT("Indie_Strict"), &bFoundIndie);
+
+	TestTrue(TEXT("Mobile_VR profile file must be found"), bFoundMobile);
+	TestTrue(TEXT("PC_AAA profile file must be found"), bFoundAAA);
+	TestTrue(TEXT("Indie_Strict profile file must be found"), bFoundIndie);
+
+	TestEqual(TEXT("Mobile_VR MaxTextureDimension must be 1024"), Mobile.MaxTextureDimension, 1024);
+	TestEqual(TEXT("Mobile_VR MaxMaterialInstructions must be 50"), Mobile.MaxMaterialInstructions, 50);
+	TestEqual(TEXT("PC_AAA MaxTextureDimension must be 4096"), AAA.MaxTextureDimension, 4096);
+	TestEqual(TEXT("PC_AAA HighPolyComplexCollisionTris must be 10000"), AAA.HighPolyComplexCollisionTris, 10000);
+	TestEqual(TEXT("Indie_Strict MaxTextureDimension must be 2048"), Indie.MaxTextureDimension, 2048);
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_PROFILES_TEST: Mobile_VR(Tex=%d,Mat=%d) PC_AAA(Tex=%d,ColTris=%d) Indie(Tex=%d)"),
+		Mobile.MaxTextureDimension, Mobile.MaxMaterialInstructions,
+		AAA.MaxTextureDimension, AAA.HighPolyComplexCollisionTris, Indie.MaxTextureDimension));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressRedirectorDetectionTest,
+	"Ombolix.Stress.RedirectorDetection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressRedirectorDetectionTest::RunTest(const FString& Parameters)
+{
+	UObjectRedirector* Redir = NewObject<UObjectRedirector>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestNotNull(TEXT("Transient UObjectRedirector must be created"), Redir);
+	if (!Redir)
+	{
+		return false;
+	}
+
+	TArray<FOmbolixAuditFinding> Findings;
+	FOmbolixPackagingAuditor::AuditRedirectorObject(
+		Redir,
+		TEXT("BP_OldCharacter_Redirector"),
+		TEXT("/Game/Test/BP_OldCharacter_Redirector.BP_OldCharacter_Redirector"),
+		FName(TEXT("/Game/Test/BP_OldCharacter_Redirector")),
+		Findings);
+
+	const bool bCaught = (Findings.Num() == 1 &&
+		Findings[0].Category.Equals(TEXT("Packaging")) &&
+		Findings[0].Severity == EOmbolixAuditSeverity::Warning);
+	TestTrue(TEXT("PackagingAuditor must catch UObjectRedirector as Packaging Warning"), bCaught);
+
+	AddInfo(FString::Printf(TEXT("OMBOLIX_STRESS_REDIRECTOR: Caught=%d TotalFindings=%d"), bCaught ? 1 : 0, Findings.Num()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressLargeAudioStreamingWarningTest,
+	"Ombolix.Stress.LargeAudioStreamingWarning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressLargeAudioStreamingWarningTest::RunTest(const FString& Parameters)
+{
+	USoundWave* Wave = NewObject<USoundWave>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestNotNull(TEXT("Transient USoundWave must be created"), Wave);
+	if (!Wave)
+	{
+		return false;
+	}
+
+	Wave->LoadingBehavior = ESoundWaveLoadingBehavior::ForceInline;
+	Wave->Duration = 45.0f;
+
+	TArray<FOmbolixAuditFinding> Findings;
+	FOmbolixPackagingAuditor::AuditSoundWaveObject(
+		Wave,
+		TEXT("SFX_AmbientLoop_Unstreamed"),
+		TEXT("/Game/Audio/SFX_AmbientLoop_Unstreamed.SFX_AmbientLoop_Unstreamed"),
+		FName(TEXT("/Game/Audio/SFX_AmbientLoop_Unstreamed")),
+		Findings);
+
+	const bool bCaught = (Findings.Num() == 1 &&
+		Findings[0].Category.Equals(TEXT("Audio")) &&
+		Findings[0].Severity == EOmbolixAuditSeverity::Warning);
+	TestTrue(TEXT("PackagingAuditor must catch large non-streaming USoundWave as Audio Warning"), bCaught);
+
+	AddInfo(FString::Printf(TEXT("OMBOLIX_STRESS_AUDIO: Caught=%d Duration=%.1fs IsStreaming=%d"),
+		bCaught ? 1 : 0, Wave->Duration, Wave->IsStreaming() ? 1 : 0));
 	return true;
 }
 
