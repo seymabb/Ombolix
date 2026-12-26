@@ -1,0 +1,24 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0-MVP",
+	"FriendlyName": "Ombolix",
+	"Description": "AI-powered Unreal Engine 5 architecture, debugging, and optimization environment.",
+	"Category": "Developer Tools",
+	"CreatedBy": "Omer Bolat (Ombolix)",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"CanContainContent": false,
+	"EnabledByDefault": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "Ombolix",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}

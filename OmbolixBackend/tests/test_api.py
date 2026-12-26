@@ -1,0 +1,118 @@
+import json
+import sys
+from pathlib import Path
+import pytest
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+import main as backend_main  # noqa: E402
+
+client = TestClient(backend_main.app)
+
+
+def test_health_endpoint():
+    res = client.get("/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["service"] == "Ombolix AI Router"
+    assert body["version"] == "0.3.0"
+
+
+def test_providers_endpoint_lists_all_and_handles_missing_keys(monkeypatch):
+    for var in [
+        "GEMINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "OPENAI_API_KEY",
+        "OLLAMA_BASE_URL",
+    ]:
+        monkeypatch.delenv(var, raising=False)
+
+    res = client.get("/api/v1/providers")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["active_default"] == "none"
+
+    providers = {p["id"]: p for p in body["providers"]}
+    assert set(providers.keys()) == {"gemini", "claude", "deepseek", "openai", "ollama"}
+    assert all(p["configured"] is False for p in providers.values())
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only-dummy-key")
+    res2 = client.get("/api/v1/providers")
+    assert res2.status_code == 200
+    body2 = res2.json()
+    assert body2["active_default"] == "gemini"
+    providers2 = {p["id"]: p for p in body2["providers"]}
+    assert providers2["gemini"]["configured"] is True
+    assert providers2["claude"]["configured"] is False
+    assert providers2["deepseek"]["configured"] is False
+    assert providers2["openai"]["configured"] is False
+    assert providers2["ollama"]["configured"] is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"action": "get_scene_summary", "params": {}, "summary": "Sahne ozeti"},
+        {
+            "action": "spawn_actor",
+            "params": {"type": "PointLight", "label": "Torch01", "location": {"x": 0, "y": 0, "z": 250}},
+            "summary": "Isik ekle",
+        },
+        {
+            "action": "transform_selected_actors",
+            "params": {"delta_location": {"x": 0, "y": 0, "z": 50}, "scale": {"x": 1.5, "y": 1.5, "z": 1.5}},
+            "summary": "Secili aktorleri tasi",
+        },
+        {
+            "action": "set_light_properties",
+            "params": {"actor_label": "Torch01", "intensity": 5000, "color": {"r": 1.0, "g": 0.8, "b": 0.6}, "temperature": 3500},
+            "summary": "Isik ayarla",
+        },
+        {
+            "action": "rename_selected_actors",
+            "params": {"prefix": "ArenaPillar", "start_index": 1},
+            "summary": "Yeniden adlandir",
+        },
+        {
+            "action": "duplicate_selected_actors",
+            "params": {"offset": {"x": 200, "y": 0, "z": 0}, "count": 5},
+            "summary": "Cogalt",
+        },
+    ],
+)
+def test_extract_proposed_action_valid_six_actions(payload):
+    raw = f"Islem hazir.\n<OMBOLIX_ACTION>{json.dumps(payload)}</OMBOLIX_ACTION>"
+    clean_reply, action = backend_main.extract_proposed_action(raw)
+    assert clean_reply == "Islem hazir."
+    assert action is not None
+    assert action.action == payload["action"]
+    assert action.summary == payload["summary"]
+
+
+@pytest.mark.parametrize(
+    "bad_block",
+    [
+        "{not-valid-json}",
+        json.dumps({}),
+        json.dumps({"action": "delete_everything", "params": {}}),
+        json.dumps({"action": "spawn_actor", "params": {"type": "UnsupportedActor"}}),
+        json.dumps({"action": "duplicate_selected_actors", "params": {"count": 25}}),
+        json.dumps({"action": "duplicate_selected_actors", "params": {"count": 0}}),
+    ],
+)
+def test_extract_proposed_action_rejects_invalid_json_or_schema(bad_block):
+    raw = f"Aciklama metni.\n<OMBOLIX_ACTION>{bad_block}</OMBOLIX_ACTION>"
+    clean_reply, action = backend_main.extract_proposed_action(raw)
+    assert clean_reply == "Aciklama metni."
+    assert action is None
+
+
+def test_extract_proposed_action_without_block():
+    clean_reply, action = backend_main.extract_proposed_action("Normal sohbet yaniti.")
+    assert clean_reply == "Normal sohbet yaniti."
+    assert action is None

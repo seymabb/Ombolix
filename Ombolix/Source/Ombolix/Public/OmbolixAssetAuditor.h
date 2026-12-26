@@ -1,0 +1,67 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+
+enum class EOmbolixAuditSeverity : uint8
+{
+	Critical,
+	Warning,
+	Info
+};
+
+struct FOmbolixAuditFinding
+{
+	EOmbolixAuditSeverity Severity = EOmbolixAuditSeverity::Info;
+	FString Category;
+	FString AssetPath;
+	FName PackageName;
+	FString Summary;
+	float EstimatedSavingsMB = 0.0f;
+	FString RecommendedFix;
+	bool bCanAutoOptimizeTexture = false;
+	int32 TargetMaxTextureSize = 0;
+};
+
+struct FOmbolixTextureOptimizeResult
+{
+	bool bSuccess = false;
+	FString Message;
+	int32 OldEffectiveMaxSize = 0;
+	int32 NewMaxTextureSize = 0;
+	float EstimatedSavingsMB = 0.0f;
+};
+
+DECLARE_DELEGATE_OneParam(FOnOmbolixAssetAuditComplete, const TArray<FOmbolixAuditFinding>& /*Findings*/);
+
+class UTexture2D;
+
+class FOmbolixAssetAuditor
+{
+public:
+	/** Controlled synchronous audit on GameThread (Textures, StaticMeshes, and Materials). */
+	static TArray<FOmbolixAuditFinding> ScanProjectAssets(int32 MaxAssetsToInspect = 300);
+
+	/** Controlled synchronous UMaterial shader/expression cost audit under /Game. */
+	static TArray<FOmbolixAuditFinding> AuditMaterials(int32 MaxMaterialsToInspect = 200);
+
+	/** Time-sliced async audit on GameThread via FTSTicker (safe for Slate UI without freezing editor). */
+	static FTSTicker::FDelegateHandle ScanProjectAssetsAsync(
+		FOnOmbolixAssetAuditComplete OnComplete,
+		int32 MaxAssetsToInspect = 300,
+		int32 BatchSize = 16
+	);
+
+	static void CancelAudit(FTSTicker::FDelegateHandle& InOutHandle);
+
+	/** Safe Undoable (FScopedTransaction) MaxTextureSize clamp preserving LODGroup. */
+	static FOmbolixTextureOptimizeResult OptimizeTextureMaxSize(const FString& AssetPath, int32 TargetMaxSize);
+
+	/** Direct UTexture2D overload sharing the exact same FScopedTransaction optimization path. */
+	static FOmbolixTextureOptimizeResult OptimizeTextureMaxSize(UTexture2D* Tex, int32 TargetMaxSize);
+
+	/** Formats findings into compact JSON summary suitable for Gemini [UE_CONTEXT]. */
+	static FString FormatAuditSummaryJson(const TArray<FOmbolixAuditFinding>& Findings);
+
+	static FString SeverityToString(EOmbolixAuditSeverity Severity);
+};
