@@ -1,6 +1,6 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 14:13 (UTC+3)
+- **Son Güncelleme:** 26.12.2026 14:18 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
 - **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md`
 
@@ -9,8 +9,8 @@
 ## 1. Doğrulanmış Mevcut Durum
 
 - **Çalışma Modeli:** Faz-Otonom Döngü aktif (`AGENTS.md` + `.agents/rules/ombolix-engineering.md`).
-- **Git Deposu:** Yerel `main` dalı aktif (`v1.0.0-rc2` + Clean-Room paketleme düzeltmesi: `FilterPlugin.ini` + `build_release.ps1` bütünlük kapısı); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
-- **Backend (`v0.3.0` + Vision + Budget Shield):** `OmbolixBackend` — **`20/20` `pytest` (`0.42s`, `ExitCode=0`)**, CI'da JSON/uplugin/sır taraması aktif.
+- **Git Deposu:** Yerel `main` dalı aktif (`v1.0.0-rc2` -> Clean-Room paketleme düzeltmesi `a5e4b43` -> Backend Kaos/Dayanıklılık sertleştirmesi); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
+- **Backend (`v0.3.0` + Vision + Budget Shield + Chaos-Hardened):** `OmbolixBackend` — **`26/26` `pytest` (`0.71s`, `ExitCode=0`)** (`20` API/bütçe testi + `6` kaos/dayanıklılık senaryosu). Yakalanıp düzeltilen 4 gerçek açık: (1) bozuk/yanlış tipli `daily_ledger.json` HTTP 500 çökmesi, (2) 503 hata metninde API anahtarı sızıntısı (`sanitize_error_text`), (3) geçersiz Base64 `viewport_image_base64` doğrulama eksikliği (`@field_validator`), (4) yarım/kapanmamış `<OMBOLIX_ACTION>` etiket sızıntısı.
 - **UE5 Ortamı:** Unreal Engine **5.8.4** (`C:\Program Files\Epic Games\UE_5.8`), Visual Studio **18 Insiders** / **MSVC 14.52.37025** + Windows SDK `10.0.26100.0`.
 - **Hedef Proje:** `C:\Users\adems\Documents\Unreal Projects\OMBOLIX_DarkFantasy_Demo\OMBOLIX_DarkFantasy_Demo.uproject`
 - **Bağımsız Dağıtım & Release Arşivi (Clean-Room Doğrulandı):**

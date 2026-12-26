@@ -1,8 +1,10 @@
+import base64
+import binascii
 import json
 import re
 from typing import Dict, List, Literal, Optional, Tuple
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from dotenv import load_dotenv
 
 from budget_guard import BudgetGuard
@@ -48,7 +50,17 @@ Kurallar:
      <OMBOLIX_ACTION>{"action": "rename_selected_actors", "params": {"prefix": "ArenaPillar", "start_index": 1}, "summary": "Secili aktorleri ArenaPillar_01.. seklinde yeniden adlandir"}</OMBOLIX_ACTION>
    - Sahne aksiyonu gerekmiyorsa <OMBOLIX_ACTION> blogu EKLEME."""
 
-ACTION_BLOCK_RE = re.compile(r"<OMBOLIX_ACTION>\s*(\{.*?\})\s*</OMBOLIX_ACTION>", re.DOTALL)
+ACTION_BLOCK_RE = re.compile(r"<OMBOLIX_ACTION>(.*?)</OMBOLIX_ACTION>", re.DOTALL)
+UNCLOSED_ACTION_RE = re.compile(r"<OMBOLIX_ACTION>.*$", re.DOTALL)
+SECRET_REDACT_RE = re.compile(
+    r"(AQ\.[A-Za-z0-9._-]{10,}|AIzaSy[A-Za-z0-9_-]{10,}|sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{10,})"
+)
+
+
+def sanitize_error_text(text: str) -> str:
+    cleaned = SECRET_REDACT_RE.sub("[REDACTED_KEY]", str(text))
+    cleaned = re.sub(r"Traceback \(most recent call last\):.*", "[internal error redacted]", cleaned, flags=re.DOTALL)
+    return cleaned[:400]
 
 
 class Vector3Param(BaseModel):
@@ -128,6 +140,20 @@ class ChatRequest(BaseModel):
     viewport_image_base64: Optional[str] = Field(default=None, max_length=MAX_VIEWPORT_IMAGE_BASE64_LEN)
     viewport_image_mime: Literal["image/jpeg", "image/png", "image/webp"] = "image/jpeg"
 
+    @field_validator("viewport_image_base64")
+    @classmethod
+    def validate_viewport_base64(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or value == "":
+            return None
+        compact = "".join(value.split())
+        try:
+            decoded = base64.b64decode(compact, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("viewport_image_base64 gecersiz Base64 verisi iceriyor.") from exc
+        if not decoded:
+            raise ValueError("viewport_image_base64 bos goruntu verisi iceremez.")
+        return compact
+
 
 class ChatResponse(BaseModel):
     reply: str
@@ -140,18 +166,22 @@ class ChatResponse(BaseModel):
 
 def extract_proposed_action(raw_reply: str) -> Tuple[str, Optional[ProposedAction]]:
     match = ACTION_BLOCK_RE.search(raw_reply)
-    if not match:
-        return raw_reply.strip(), None
+    if match:
+        inner = match.group(1).strip()
+        clean_reply = ACTION_BLOCK_RE.sub("", raw_reply)
+        clean_reply = UNCLOSED_ACTION_RE.sub("", clean_reply).strip()
+        try:
+            parsed = json.loads(inner)
+            action = ProposedAction.model_validate(parsed)
+            return clean_reply, action
+        except (json.JSONDecodeError, ValidationError):
+            return clean_reply, None
 
-    json_str = match.group(1)
-    clean_reply = ACTION_BLOCK_RE.sub("", raw_reply).strip()
-
-    try:
-        parsed = json.loads(json_str)
-        action = ProposedAction.model_validate(parsed)
-        return clean_reply, action
-    except (json.JSONDecodeError, ValidationError):
+    if "<OMBOLIX_ACTION>" in raw_reply:
+        clean_reply = UNCLOSED_ACTION_RE.sub("", raw_reply).strip()
         return clean_reply, None
+
+    return raw_reply.strip(), None
 
 
 def decide_mode(prompt: str, requested_mode: str, ue_context: str, routing_policy: str) -> str:
@@ -282,12 +312,13 @@ async def chat(req: ChatRequest):
                 fallback_reason=fallback_reason,
             )
         except Exception as e:
-            errors.append(f"{label}: {e}")
+            errors.append(f"{label}: {sanitize_error_text(str(e))}")
             if idx == 0:
                 fallback_used = True
                 fallback_reason = f"{label} error; fell back to next available provider."
 
     raise HTTPException(
         status_code=503,
-        detail="Hicbir AI saglayicisina ulasilamadi. .env dosyasindaki API anahtarlarini kontrol edin. Detaylar: " + " | ".join(errors),
+        detail="Hicbir AI saglayicisina ulasilamadi. .env dosyasindaki API anahtarlarini kontrol edin. Detaylar: "
+        + sanitize_error_text(" | ".join(errors)),
     )

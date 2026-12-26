@@ -61,10 +61,32 @@ class BudgetGuard:
             return empty
         try:
             data = json.loads(self.ledger_path.read_text(encoding="utf-8"))
-            if data.get("date") != today:
+            if not isinstance(data, dict) or data.get("date") != today:
                 return empty
-            return data
-        except (OSError, json.JSONDecodeError):
+
+            spent = float(data.get("spent_usd", 0.0))
+            req_count = int(data.get("request_count", 0))
+            raw_by_prov = data.get("by_provider", {})
+            if not isinstance(raw_by_prov, dict):
+                raw_by_prov = {}
+
+            clean_by_prov: Dict[str, float] = {}
+            for k, v in raw_by_prov.items():
+                try:
+                    clean_by_prov[str(k)] = max(0.0, float(v))
+                except (TypeError, ValueError):
+                    continue
+
+            if spent < 0.0 or req_count < 0 or spent != spent:  # NaN check
+                return empty
+
+            return {
+                "date": today,
+                "spent_usd": spent,
+                "request_count": req_count,
+                "by_provider": clean_by_prov,
+            }
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
             return empty
 
     def _save_ledger(self, data: Dict) -> None:
