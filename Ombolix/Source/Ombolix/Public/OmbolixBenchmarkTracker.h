@@ -30,10 +30,10 @@ class FOmbolixBenchmarkTracker
 public:
 	static constexpr int32 MaxPenaltyPerCategory = 35;
 
-	/** Deterministic Project Health Score in [0..100]: max(0, 100 - Critical*12 - Warning*3). */
+	/** Deterministic diminishing-returns Project Health Score in [0..100] from raw counts. */
 	static int32 CalculateHealthScore(int32 CriticalCount, int32 WarningCount);
 
-	/** Calibrated Health Score with per-category penalty cap (MaxPenaltyPerCategory = 35). */
+	/** Calibrated diminishing-returns Health Score with per-category saturation (MaxPenaltyPerCategory = 35). */
 	static int32 CalculateHealthScoreForFindings(const TArray<FOmbolixAuditFinding>& Findings);
 
 	/** Builds a snapshot from audit findings. */

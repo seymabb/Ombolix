@@ -16,7 +16,7 @@
 
 namespace
 {
-	float BytesPerPixelForFormat(EPixelFormat Format)
+	float BytesPerPixelForExplicitGpuFormat(EPixelFormat Format)
 	{
 		switch (Format)
 		{
@@ -28,23 +28,73 @@ namespace
 		case PF_BC5:
 		case PF_BC6H:
 		case PF_BC7:
+		case PF_G8:
+		case PF_A8:
 			return 1.0f;
-		case PF_FloatRGBA:
-			return 8.0f;
-		case PF_B8G8R8A8:
-		case PF_R8G8B8A8:
-		default:
+		case PF_G16:
+		case PF_R16F:
+		case PF_R5G6B5_UNORM:
+			return 2.0f;
+		case PF_R32_FLOAT:
 			return 4.0f;
+		case PF_FloatRGBA:
+		case PF_A16B16G16R16:
+			return 8.0f;
+		case PF_A32B32G32R32F:
+			return 16.0f;
+		default:
+			return 0.0f; // Fall back to CompressionSettings
 		}
 	}
 
-	float EstimateTextureMemoryMB(int32 Width, int32 Height, EPixelFormat Format, bool bHasMips)
+	float BytesPerPixelForCompressionSettings(const UTexture2D* Tex)
 	{
-		if (Width <= 0 || Height <= 0)
+		if (!IsValid(Tex))
+		{
+			return 1.0f;
+		}
+
+		const bool bUsesAlpha = !Tex->CompressionNoAlpha && Tex->HasAlphaChannel();
+		switch (Tex->CompressionSettings.GetValue())
+		{
+		case TC_Default:
+		case TC_Masks:
+			return bUsesAlpha ? 1.0f : 0.5f; // BC3/DXT5 with alpha, BC1/DXT1 opaque
+		case TC_Alpha:
+			return 0.5f; // BC4 single-channel
+		case TC_Normalmap:
+		case TC_BC7:
+		case TC_HDR_Compressed:
+			return 1.0f; // BC5 / BC7 / BC6H
+		case TC_Grayscale:
+			return Tex->SRGB ? 4.0f : 1.0f; // sRGB grayscale becomes uncompressed RGBA8 per UE TextureDefines
+		case TC_Displacementmap:
+		case TC_DistanceFieldFont:
+			return 1.0f; // G8
+		case TC_HalfFloat:
+		case TC_LQ:
+			return 2.0f; // R16F / 16-bit
+		case TC_SingleFloat:
+			return 4.0f; // R32F
+		case TC_VectorDisplacementmap:
+		case TC_EditorIcon:
+			return 4.0f; // Uncompressed RGBA8
+		case TC_HDR:
+			return 8.0f; // RGBA16F
+		case TC_HDR_F32:
+			return 16.0f; // RGBA32F
+		default:
+			return 1.0f;
+		}
+	}
+
+	float EstimateTextureMemoryMBFromBpp(int32 Width, int32 Height, float BytesPerPixel, bool bHasMips)
+	{
+		if (Width <= 0 || Height <= 0 || BytesPerPixel <= 0.0f)
 		{
 			return 0.0f;
 		}
-		const double BaseBytes = static_cast<double>(Width) * static_cast<double>(Height) * static_cast<double>(BytesPerPixelForFormat(Format));
+		const double BaseBytes = static_cast<double>(Width) * static_cast<double>(Height) * static_cast<double>(BytesPerPixel);
 		const double TotalBytes = bHasMips ? (BaseBytes * 1.3333) : BaseBytes;
 		return static_cast<float>(TotalBytes / (1024.0 * 1024.0));
 	}
@@ -306,12 +356,10 @@ FOmbolixTextureOptimizeResult FOmbolixAssetAuditor::OptimizeTextureMaxSize(UText
 		return Res;
 	}
 
-	const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
-	const EPixelFormat PixelFmt = Tex->GetPixelFormat();
 	const float OldScale = (OrigMax > 0) ? (static_cast<float>(OldEffMax) / static_cast<float>(OrigMax)) : 1.0f;
 	const float NewScale = (OrigMax > 0) ? (static_cast<float>(ClampedTarget) / static_cast<float>(OrigMax)) : 1.0f;
-	const float OldMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale), PixelFmt, bHasMips);
-	const float NewMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale), PixelFmt, bHasMips);
+	const float OldMB = EstimateTextureMemoryMB(Tex, FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale));
+	const float NewMB = EstimateTextureMemoryMB(Tex, FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale));
 
 	const TextureGroup PreservedLODGroup = Tex->LODGroup;
 	{
@@ -381,12 +429,10 @@ FOmbolixBatchOptimizeResult FOmbolixAssetAuditor::BatchOptimizeTextures(const TA
 		const int32 OrigY = FMath::Max(Tex->GetSizeY(), Tex->Source.GetSizeY());
 		const int32 OrigMax = FMath::Max(OrigX, OrigY);
 		const int32 OldEffMax = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
-		const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
-		const EPixelFormat PixelFmt = Tex->GetPixelFormat();
 		const float OldScale = (OrigMax > 0) ? (static_cast<float>(OldEffMax) / static_cast<float>(OrigMax)) : 1.0f;
 		const float NewScale = (OrigMax > 0) ? (static_cast<float>(ClampedTarget) / static_cast<float>(OrigMax)) : 1.0f;
-		const float OldMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale), PixelFmt, bHasMips);
-		const float NewMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale), PixelFmt, bHasMips);
+		const float OldMB = EstimateTextureMemoryMB(Tex, FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale));
+		const float NewMB = EstimateTextureMemoryMB(Tex, FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale));
 
 		const TextureGroup PreservedLODGroup = Tex->LODGroup;
 		Tex->Modify();
@@ -441,8 +487,7 @@ void FOmbolixAssetAuditor::AuditTextureObject(UTexture2D* Tex, TArray<FOmbolixAu
 
 	const int32 EffMaxDim = FMath::Max(EffX, EffY);
 	const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
-	const EPixelFormat PixelFmt = Tex->GetPixelFormat();
-	const float CurrentMB = EstimateTextureMemoryMB(EffX, EffY, PixelFmt, bHasMips);
+	const float CurrentMB = EstimateTextureMemoryMB(Tex, EffX, EffY);
 	const FString ObjPath = ObjectPathOverride.IsEmpty() ? Tex->GetPathName() : ObjectPathOverride;
 	const FName PkgName = PackageNameOverride.IsNone() ? Tex->GetOutermost()->GetFName() : PackageNameOverride;
 	const FString AssetName = Tex->GetName();
@@ -456,7 +501,7 @@ void FOmbolixAssetAuditor::AuditTextureObject(UTexture2D* Tex, TArray<FOmbolixAu
 		const float Ratio = static_cast<float>(TargetMax) / static_cast<float>(EffMaxDim);
 		const int32 NewX = FMath::Max(1, FMath::RoundToInt(EffX * Ratio));
 		const int32 NewY = FMath::Max(1, FMath::RoundToInt(EffY * Ratio));
-		const float NewMB = EstimateTextureMemoryMB(NewX, NewY, PixelFmt, bHasMips);
+		const float NewMB = EstimateTextureMemoryMB(Tex, NewX, NewY);
 		const float SavingsMB = FMath::Max(0.0f, CurrentMB - NewMB);
 
 		FOmbolixAuditFinding F;
@@ -579,12 +624,10 @@ FOmbolixBatchOptimizeResult FOmbolixAssetAuditor::BatchOptimizeTextureObjects(co
 		const int32 OrigY = FMath::Max(Tex->GetSizeY(), Tex->Source.GetSizeY());
 		const int32 OrigMax = FMath::Max(OrigX, OrigY);
 		const int32 OldEffMax = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
-		const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
-		const EPixelFormat PixelFmt = Tex->GetPixelFormat();
 		const float OldScale = (OrigMax > 0) ? (static_cast<float>(OldEffMax) / static_cast<float>(OrigMax)) : 1.0f;
 		const float NewScale = (OrigMax > 0) ? (static_cast<float>(ClampedTarget) / static_cast<float>(OrigMax)) : 1.0f;
-		const float OldMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale), PixelFmt, bHasMips);
-		const float NewMB = EstimateTextureMemoryMB(FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale), PixelFmt, bHasMips);
+		const float OldMB = EstimateTextureMemoryMB(Tex, FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale));
+		const float NewMB = EstimateTextureMemoryMB(Tex, FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale));
 
 		const TextureGroup PreservedLODGroup = Tex->LODGroup;
 		Tex->Modify();
@@ -698,6 +741,46 @@ FOmbolixTextureOptimizeResult FOmbolixAssetAuditor::EnableNaniteForStaticMesh(co
 	Res.Message = FString::Printf(TEXT("%s icin Nanite etkinlestirildi ve yeniden derlendi [Ctrl+Z ile geri alinabilir]."), *Mesh->GetName());
 	UE_LOG(LogOmbolix, Log, TEXT("%s"), *Res.Message);
 	return Res;
+}
+
+float FOmbolixAssetAuditor::GetTextureBytesPerPixel(const UTexture2D* Tex)
+{
+	if (!IsValid(Tex))
+	{
+		return 0.0f;
+	}
+
+	const float ExplicitGpuBpp = BytesPerPixelForExplicitGpuFormat(Tex->GetPixelFormat());
+	if (ExplicitGpuBpp > 0.0f)
+	{
+		return ExplicitGpuBpp;
+	}
+
+	return BytesPerPixelForCompressionSettings(Tex);
+}
+
+float FOmbolixAssetAuditor::EstimateTextureMemoryMB(const UTexture2D* Tex, int32 OverrideWidth, int32 OverrideHeight)
+{
+	if (!IsValid(Tex))
+	{
+		return 0.0f;
+	}
+
+	int32 Width = (OverrideWidth > 0) ? OverrideWidth : FMath::Max(Tex->GetSizeX(), Tex->Source.GetSizeX());
+	int32 Height = (OverrideHeight > 0) ? OverrideHeight : FMath::Max(Tex->GetSizeY(), Tex->Source.GetSizeY());
+	if (OverrideWidth <= 0 && OverrideHeight <= 0 && Tex->MaxTextureSize > 0)
+	{
+		const int32 MaxDim = FMath::Max(Width, Height);
+		if (MaxDim > Tex->MaxTextureSize)
+		{
+			const float Scale = static_cast<float>(Tex->MaxTextureSize) / static_cast<float>(MaxDim);
+			Width = FMath::Max(1, FMath::RoundToInt(Width * Scale));
+			Height = FMath::Max(1, FMath::RoundToInt(Height * Scale));
+		}
+	}
+
+	const bool bHasMips = (Tex->MipGenSettings != TMGS_NoMipmaps);
+	return EstimateTextureMemoryMBFromBpp(Width, Height, GetTextureBytesPerPixel(Tex), bHasMips);
 }
 
 FString FOmbolixAssetAuditor::SeverityToString(EOmbolixAuditSeverity Severity)

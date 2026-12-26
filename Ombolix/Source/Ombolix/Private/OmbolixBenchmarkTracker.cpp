@@ -11,40 +11,64 @@
 
 int32 FOmbolixBenchmarkTracker::CalculateHealthScore(int32 CriticalCount, int32 WarningCount)
 {
-	const int32 RawScore = 100 - (FMath::Max(0, CriticalCount) * 12) - (FMath::Max(0, WarningCount) * 3);
-	return FMath::Clamp(RawScore, 0, 100);
+	const int32 SafeCrit = FMath::Max(0, CriticalCount);
+	const int32 SafeWarn = FMath::Max(0, WarningCount);
+	if (SafeCrit == 0 && SafeWarn == 0)
+	{
+		return 100;
+	}
+	const double RawLoad = static_cast<double>(SafeCrit) * 12.0 + static_cast<double>(SafeWarn) * 3.0;
+	const double Decayed = 100.0 * FMath::Exp(-RawLoad / 75.0);
+	return FMath::Clamp(FMath::RoundToInt(Decayed), 0, 100);
 }
 
 int32 FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(const TArray<FOmbolixAuditFinding>& Findings)
 {
-	TMap<FString, int32> PenaltyByCategory;
+	struct FCategoryCounts
+	{
+		int32 Critical = 0;
+		int32 Warning = 0;
+	};
+
+	TMap<FString, FCategoryCounts> CountsByCategory;
 	for (const FOmbolixAuditFinding& F : Findings)
 	{
-		int32 Penalty = 0;
+		if (F.Severity != EOmbolixAuditSeverity::Critical && F.Severity != EOmbolixAuditSeverity::Warning)
+		{
+			continue;
+		}
+		const FString CatKey = F.Category.TrimStartAndEnd().IsEmpty() ? TEXT("General") : F.Category.TrimStartAndEnd();
+		FCategoryCounts& Counts = CountsByCategory.FindOrAdd(CatKey);
 		if (F.Severity == EOmbolixAuditSeverity::Critical)
 		{
-			Penalty = 12;
+			++Counts.Critical;
 		}
-		else if (F.Severity == EOmbolixAuditSeverity::Warning)
+		else
 		{
-			Penalty = 3;
-		}
-
-		if (Penalty > 0)
-		{
-			const FString CatKey = F.Category.TrimStartAndEnd().IsEmpty() ? TEXT("General") : F.Category.TrimStartAndEnd();
-			int32& CatTotal = PenaltyByCategory.FindOrAdd(CatKey);
-			CatTotal += Penalty;
+			++Counts.Warning;
 		}
 	}
 
-	int32 TotalCappedPenalty = 0;
-	for (const TPair<FString, int32>& Pair : PenaltyByCategory)
+	if (CountsByCategory.Num() == 0)
 	{
-		TotalCappedPenalty += FMath::Min(Pair.Value, MaxPenaltyPerCategory);
+		return 100;
 	}
 
-	return FMath::Clamp(100 - TotalCappedPenalty, 0, 100);
+	// Two-regime diminishing-returns exponential decay per category:
+	// - First few criticals hit sharply (~8 pts for 1st critical) so small scenes feel real regressions immediately.
+	// - Secondary tail scales smoothly across AAA-sized finding counts (e.g. Lyra PC_AAA vs Mobile_VR) without collapsing to 0.
+	double TotalEffectivePenalty = 0.0;
+	for (const TPair<FString, FCategoryCounts>& Pair : CountsByCategory)
+	{
+		const double C = static_cast<double>(Pair.Value.Critical);
+		const double W = static_cast<double>(Pair.Value.Warning);
+		const double CritPenalty = 12.0 * (1.0 - FMath::Exp(-C / 1.5)) + 18.0 * (1.0 - FMath::Exp(-C / 30.0));
+		const double WarnPenalty = 15.0 * (1.0 - FMath::Exp(-W / 25.0));
+		TotalEffectivePenalty += FMath::Min(static_cast<double>(MaxPenaltyPerCategory), CritPenalty + WarnPenalty);
+	}
+
+	const double Score = 100.0 * FMath::Exp(-TotalEffectivePenalty / 75.0);
+	return FMath::Clamp(FMath::RoundToInt(Score), 0, 100);
 }
 
 FOmbolixBenchmarkSnapshot FOmbolixBenchmarkTracker::BuildSnapshot(const TArray<FOmbolixAuditFinding>& Findings)

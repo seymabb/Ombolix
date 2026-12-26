@@ -619,15 +619,18 @@ bool FOmbolixBenchmarkScoreAndDeltaTest::RunTest(const FString& Parameters)
 	const FOmbolixBenchmarkSnapshot AfterSnap = FOmbolixBenchmarkTracker::BuildSnapshot(AfterFindings);
 	const FOmbolixBenchmarkDelta Delta = FOmbolixBenchmarkTracker::CompareSnapshots(BeforeSnap, AfterSnap);
 
-	TestEqual(TEXT("Before HealthScore must be 100 - 2*12 - 3*3 = 67"), BeforeSnap.HealthScore, 67);
-	TestEqual(TEXT("After HealthScore must be 100 - 0*12 - 1*3 = 97"), AfterSnap.HealthScore, 97);
-	TestEqual(TEXT("ScoreDelta must be +30"), Delta.ScoreDelta, 30);
+	TestTrue(TEXT("Before HealthScore (2 Crit + 3 Warn) must be strictly lower than After HealthScore (1 Warn)"),
+		BeforeSnap.HealthScore < AfterSnap.HealthScore);
+	TestTrue(TEXT("Before HealthScore must reflect calibrated penalty in [75, 90]"),
+		BeforeSnap.HealthScore >= 75 && BeforeSnap.HealthScore <= 90);
+	TestTrue(TEXT("After HealthScore (1 Warn) must be >= 95"), AfterSnap.HealthScore >= 95);
+	TestTrue(TEXT("ScoreDelta must be positive after fixing 2 Criticals and 2 Warnings"), Delta.ScoreDelta > 0);
 	TestEqual(TEXT("CriticalDelta must be -2"), Delta.CriticalDelta, -2);
 	TestEqual(TEXT("WarningDelta must be -2"), Delta.WarningDelta, -2);
 	TestTrue(TEXT("SavedVramMB must be ~40.0 MB"), FMath::IsNearlyEqual(Delta.SavedVramMB, 40.0f, 0.01f));
-	TestEqual(TEXT("Raw score lower clamp must be 0"), FOmbolixBenchmarkTracker::CalculateHealthScore(20, 0), 0);
+	TestEqual(TEXT("Extreme raw load lower clamp must reach 0"), FOmbolixBenchmarkTracker::CalculateHealthScore(100, 0), 0);
 
-	// Verify per-category penalty cap (MaxPenaltyPerCategory = 35)
+	// Verify per-category saturation (single category flood cannot drop score below ~63)
 	TArray<FOmbolixAuditFinding> SingleCategoryFlood;
 	for (int32 i = 0; i < 10; ++i)
 	{
@@ -637,8 +640,8 @@ bool FOmbolixBenchmarkScoreAndDeltaTest::RunTest(const FString& Parameters)
 		SingleCategoryFlood.Add(Crit);
 	}
 	const int32 CappedScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(SingleCategoryFlood);
-	TestEqual(TEXT("Single category flood must cap penalty at 35 -> Score 65"),
-		CappedScore, 100 - FOmbolixBenchmarkTracker::MaxPenaltyPerCategory);
+	TestTrue(TEXT("Single category flood must saturate above 60 due to MaxPenaltyPerCategory = 35"),
+		CappedScore >= 60 && CappedScore <= 85);
 
 	AddInfo(FString::Printf(
 		TEXT("OMBOLIX_BENCHMARK_DELTA: Before=%d/100 After=%d/100 Delta=%+d SavedVRAM=%.2fMB SingleCatFloodScore=%d/100"),
@@ -1261,6 +1264,156 @@ bool FOmbolixStressLargeAudioStreamingWarningTest::RunTest(const FString& Parame
 
 	AddInfo(FString::Printf(TEXT("OMBOLIX_STRESS_AUDIO: Caught=%d Duration=%.1fs IsStreaming=%d"),
 		bCaught ? 1 : 0, Wave->Duration, Wave->IsStreaming() ? 1 : 0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixAssetAuditorCompressedVramTest,
+	"Ombolix.AssetAuditor.CompressedVramEstimate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixAssetAuditorCompressedVramTest::RunTest(const FString& Parameters)
+{
+	auto Make4kTexture = [](TextureCompressionSettings Comp, TextureMipGenSettings MipGen) -> UTexture2D*
+	{
+		UTexture2D* Tex = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		if (Tex)
+		{
+			Tex->Source.Init(4096, 4096, 1, 1, TSF_BGRA8);
+			Tex->CompressionSettings = Comp;
+			Tex->MipGenSettings = MipGen;
+			Tex->MaxTextureSize = 0;
+		}
+		return Tex;
+	};
+
+	UTexture2D* DefaultTex = Make4kTexture(TC_Default, TMGS_FromTextureGroup);
+	UTexture2D* DefaultNoMipTex = Make4kTexture(TC_Default, TMGS_NoMipmaps);
+	UTexture2D* Bc7Tex = Make4kTexture(TC_BC7, TMGS_FromTextureGroup);
+	UTexture2D* NormalTex = Make4kTexture(TC_Normalmap, TMGS_FromTextureGroup);
+	UTexture2D* UncompressedTex = Make4kTexture(TC_EditorIcon, TMGS_FromTextureGroup);
+	UTexture2D* HdrTex = Make4kTexture(TC_HDR, TMGS_FromTextureGroup);
+
+	TestNotNull(TEXT("Transient textures must be created"), DefaultTex);
+	if (!DefaultTex || !DefaultNoMipTex || !Bc7Tex || !NormalTex || !UncompressedTex || !HdrTex)
+	{
+		return false;
+	}
+
+	const float DefaultBpp = FOmbolixAssetAuditor::GetTextureBytesPerPixel(DefaultTex);
+	const float Bc7Bpp = FOmbolixAssetAuditor::GetTextureBytesPerPixel(Bc7Tex);
+	const float NormalBpp = FOmbolixAssetAuditor::GetTextureBytesPerPixel(NormalTex);
+	const float UncompressedBpp = FOmbolixAssetAuditor::GetTextureBytesPerPixel(UncompressedTex);
+	const float HdrBpp = FOmbolixAssetAuditor::GetTextureBytesPerPixel(HdrTex);
+
+	TestTrue(TEXT("TC_Default opaque must use 0.5 BPP (BC1/DXT1)"), FMath::IsNearlyEqual(DefaultBpp, 0.5f, 0.01f));
+	TestTrue(TEXT("TC_BC7 must use 1.0 BPP"), FMath::IsNearlyEqual(Bc7Bpp, 1.0f, 0.01f));
+	TestTrue(TEXT("TC_Normalmap must use 1.0 BPP (BC5)"), FMath::IsNearlyEqual(NormalBpp, 1.0f, 0.01f));
+	TestTrue(TEXT("TC_EditorIcon must use 4.0 BPP (RGBA8)"), FMath::IsNearlyEqual(UncompressedBpp, 4.0f, 0.01f));
+	TestTrue(TEXT("TC_HDR must use 8.0 BPP (RGBA16F)"), FMath::IsNearlyEqual(HdrBpp, 8.0f, 0.01f));
+
+	const float DefaultMB = FOmbolixAssetAuditor::EstimateTextureMemoryMB(DefaultTex);
+	const float DefaultNoMipMB = FOmbolixAssetAuditor::EstimateTextureMemoryMB(DefaultNoMipTex);
+	const float Bc7MB = FOmbolixAssetAuditor::EstimateTextureMemoryMB(Bc7Tex);
+	const float UncompressedMB = FOmbolixAssetAuditor::EstimateTextureMemoryMB(UncompressedTex);
+	const float HdrMB = FOmbolixAssetAuditor::EstimateTextureMemoryMB(HdrTex);
+
+	// 4096x4096 * BPP * 1.3333 / 1048576: BC1=10.67MB, BC7=21.33MB, RGBA8=85.33MB, HDR=170.66MB, NoMip BC1=8.00MB
+	TestTrue(TEXT("4K BC1 with mips must be ~10.67 MB"), FMath::IsNearlyEqual(DefaultMB, 10.67f, 0.15f));
+	TestTrue(TEXT("4K BC1 without mips must be ~8.00 MB"), FMath::IsNearlyEqual(DefaultNoMipMB, 8.00f, 0.10f));
+	TestTrue(TEXT("4K BC7 with mips must be ~21.33 MB"), FMath::IsNearlyEqual(Bc7MB, 21.33f, 0.15f));
+	TestTrue(TEXT("4K Uncompressed RGBA8 with mips must be ~85.33 MB"), FMath::IsNearlyEqual(UncompressedMB, 85.33f, 0.25f));
+	TestTrue(TEXT("4K HDR FloatRGBA with mips must be ~170.66 MB"), FMath::IsNearlyEqual(HdrMB, 170.66f, 0.40f));
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_COMPRESSED_VRAM_4K: BC1=%.2fMB BC1_NoMip=%.2fMB BC7=%.2fMB RGBA8=%.2fMB HDR=%.2fMB"),
+		DefaultMB, DefaultNoMipMB, Bc7MB, UncompressedMB, HdrMB));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixScoringCalibratedCurveTest,
+	"Ombolix.Scoring.CalibratedCurve",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixScoringCalibratedCurveTest::RunTest(const FString& Parameters)
+{
+	auto AddBatch = [](TArray<FOmbolixAuditFinding>& List, const FString& Cat, int32 Crits, int32 Warns)
+	{
+		for (int32 i = 0; i < Crits; ++i)
+		{
+			FOmbolixAuditFinding F;
+			F.Severity = EOmbolixAuditSeverity::Critical;
+			F.Category = Cat;
+			List.Add(MoveTemp(F));
+		}
+		for (int32 i = 0; i < Warns; ++i)
+		{
+			FOmbolixAuditFinding F;
+			F.Severity = EOmbolixAuditSeverity::Warning;
+			F.Category = Cat;
+			List.Add(MoveTemp(F));
+		}
+	};
+
+	const int32 CleanScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings({});
+	TestEqual(TEXT("Clean project must score 100/100"), CleanScore, 100);
+
+	TArray<FOmbolixAuditFinding> OneWarn;
+	AddBatch(OneWarn, TEXT("Material"), 0, 1);
+	const int32 OneWarnScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(OneWarn);
+
+	TArray<FOmbolixAuditFinding> OneCrit;
+	AddBatch(OneCrit, TEXT("Physics"), 1, 0);
+	const int32 OneCritScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(OneCrit);
+	TestTrue(TEXT("1 Critical must penalize harder than 1 Warning"), OneCritScore < OneWarnScore);
+	TestTrue(TEXT("1 Critical must drop score noticeably (<= 94)"), OneCritScore <= 94);
+
+	// AAA PC_AAA profile shape vs Mobile_VR profile shape (must remain readable & separated, not 0 vs 3)
+	TArray<FOmbolixAuditFinding> AaaFindings;
+	AddBatch(AaaFindings, TEXT("Texture VRAM"), 1, 30);
+	AddBatch(AaaFindings, TEXT("Material"), 2, 8);
+	AddBatch(AaaFindings, TEXT("Blueprint Complexity"), 0, 5);
+	AddBatch(AaaFindings, TEXT("Texture Mipmaps"), 0, 2);
+	AddBatch(AaaFindings, TEXT("Packaging"), 0, 2);
+	const int32 AaaScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(AaaFindings);
+
+	TArray<FOmbolixAuditFinding> MobileFindings;
+	AddBatch(MobileFindings, TEXT("Texture VRAM"), 37, 15);
+	AddBatch(MobileFindings, TEXT("Material"), 10, 10);
+	AddBatch(MobileFindings, TEXT("Reference Graph"), 1, 2);
+	AddBatch(MobileFindings, TEXT("Blueprint Complexity"), 0, 5);
+	AddBatch(MobileFindings, TEXT("Texture Mipmaps"), 0, 2);
+	AddBatch(MobileFindings, TEXT("Packaging"), 0, 2);
+	const int32 MobileScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(MobileFindings);
+
+	TestTrue(TEXT("AAA PC_AAA score must stay readable (> 40, not collapsed to 3)"), AaaScore > 40);
+	TestTrue(TEXT("AAA Mobile_VR score must stay non-zero (> 20, not collapsed to 0)"), MobileScore > 20);
+	TestTrue(TEXT("PC_AAA must score at least 15 points higher than stricter Mobile_VR"), AaaScore >= MobileScore + 15);
+
+	// Single-category extreme flood must never drop below ~60
+	TArray<FOmbolixAuditFinding> SingleCatExtreme;
+	AddBatch(SingleCatExtreme, TEXT("Texture VRAM"), 100, 100);
+	const int32 SingleCatExtremeScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(SingleCatExtreme);
+	TestTrue(TEXT("Single-category extreme flood must remain >= 60"), SingleCatExtremeScore >= 60);
+
+	// Multi-category extreme flood (5 categories x 20C/60W) must score low (< 20)
+	TArray<FOmbolixAuditFinding> MultiCatExtreme;
+	AddBatch(MultiCatExtreme, TEXT("Texture VRAM"), 20, 60);
+	AddBatch(MultiCatExtreme, TEXT("Material"), 20, 60);
+	AddBatch(MultiCatExtreme, TEXT("Physics"), 20, 60);
+	AddBatch(MultiCatExtreme, TEXT("Blueprint Tick Cast"), 20, 60);
+	AddBatch(MultiCatExtreme, TEXT("Reference Graph"), 20, 60);
+	const int32 MultiCatExtremeScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(MultiCatExtreme);
+	TestTrue(TEXT("Multi-category meltdown must drop below 20"), MultiCatExtremeScore < 20);
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_SCORING_CURVE: Clean=%d 1W=%d 1C=%d AAA=%d MobileVR=%d SingleCatExtreme=%d MultiCatExtreme=%d"),
+		CleanScore, OneWarnScore, OneCritScore, AaaScore, MobileScore, SingleCatExtremeScore, MultiCatExtremeScore));
+
 	return true;
 }
 

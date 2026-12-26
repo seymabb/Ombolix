@@ -1,6 +1,6 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 18:01 (UTC+3)
+- **Son Güncelleme:** 26.12.2026 18:16 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
 - **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md` | **Dokümanlar:** `docs/` (`5` belge: `ARCHITECTURE`, `CI_CD_INTEGRATION`, `CUSTOM_RULES_GUIDE`, `MEGAGRANTS_APPLICATION_PACK`, `DEMO_VIDEO_SCRIPT`)
 
@@ -17,12 +17,12 @@
   - `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`** (`BUILD SUCCESSFUL`, `1m 10s`, Ombolix kodunda `0` hata/uyarı).
   - `Saved/Releases/Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` (`18,474,410` bayt, `SHA256: afba7876ab0403cd305044711a034948b9a36ae5e6f3e85fcc6c50f30dbcd187`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`).
   - **Clean-Room Sıfır Blueprint-Only Proje Testi (`v1.0.0-rc4`):** C++ derlemesi olmadan `-run=OmbolixAudit -Profile=Mobile_VR` -> **`ExitCode=0`**, `Success - 0 error(s), 0 warning(s)`, `Mobile_VR.json` yüklendi, `6` çıktı dosyası üretildi ve geçici test klasörü silindi.
-- **Headless UE5 Testleri:** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`52` test: `48` succeeded + `4` warnings, **`0 Failed`**; eklentinin **`28/28`** `Ombolix.*` testi tam `Success`).
-- **Canlı CI/CD Profil Karşılaştırması (`OMBOLIX_DarkFantasy_Demo`):** Default (`Indie_Strict`): **`82/100`** (`16` bulgu) vs `-Profile=Mobile_VR`: **`5/100`** (`31` bulgu: `1` Kritik, `30` Uyarı).
-- **Gerçek AAA Benchmark (`LyraStarterGame`, UE 5.8.4 — Sıfır C++ Derleme, `v1.0.0-rc4` Drop-In ZIP):**
-  - **`PC_AAA`:** `ExitCode=0`, commandlet süresi **`11.97s`** (duvar saati `31.63s`, Peak RAM `2,881 MB`), **`3/100`**, **`60` bulgu** (`3` Kritik, `47` Uyarı, `10` Bilgi), **`2,079.95 MB`** tahmini sıkıştırılmamış RGBA mip-chain VRAM tasarrufu (`SARIF 32.3 KB`, `JUnit 17.9 KB`).
-  - **`Mobile_VR`:** `ExitCode=0`, commandlet süresi **`10.91s`** (duvar saati `29.95s`, Peak RAM `2,875 MB`), **`0/100`**, **`91` bulgu** (`48` Kritik, `36` Uyarı, `7` Bilgi), **`2,733.00 MB`** tahmini sıkıştırılmamış RGBA mip-chain VRAM tasarrufu (`SARIF 48.5 KB`, `JUnit 29.3 KB`).
-  - **Yakalanan Gerçek Lyra Bulguları:** `8192×8192` `SmokeSwirl_3_Flipbook_CHANNELPACK` (`142.57 MB` disk paketi / `~341.32 MB` est. VRAM), `2× TMGS_NoMipmaps` (`launchbar_mask`, `launchbar_normal`), `320`-ifade `M_UI_Base_HealthBar` & `263`-ifade `M_UI_Base_BordersAndButtons`, `5` karmaşık Blueprint (`127` tarandı, `0` sahte Tick kritiği), `2× UObjectRedirector` (`MF_UI_Viewport_UI_Scale`, `MF_UI_CursorPosition`) ve `SM_healthpackPart` (`21` zincirleme HardRef, `~83.60 MB`, Derinlik `4`).
+- **Headless UE5 Testleri:** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`54` test: `50` succeeded + `4` warnings, **`0 Failed`**; eklentinin **`30/30`** `Ombolix.*` testi tam `Success`, yeni `CompressedVramEstimate` + `CalibratedCurve` dahil).
+- **Gerçek AAA Tam Proje Benchmark (`LyraStarterGame`, UE 5.8.4 — `-MaxAssets=0`, Gerçek GPU Sıkıştırılmış VRAM & Kalibre Skor):**
+  - Tarama Kapsamı: **`419`** asset (`UTexture2D`/`UStaticMesh`/`UMaterial`) + **`127`** Blueprint + Packaging + **`2,840`** Reference Graph kök paketi (`0` C++ derleme).
+  - **`PC_AAA` (`-MaxAssets=0`):** `ExitCode=0`, commandlet süresi **`11.22s`** (duvar saati `32.44s`, Peak RAM `2,917 MB`), **`45/100`**, **`96` bulgu** (`7` Kritik, `89` Uyarı, `0` Bilgi), **`635.98 MB`** gerçek GPU sıkıştırılmış VRAM tasarrufu (`SARIF 51.8 KB`, `JUnit 33.6 KB`).
+  - **`Mobile_VR` (`-MaxAssets=0`):** `ExitCode=0`, commandlet süresi **`10.38s`** (duvar saati `27.41s`, Peak RAM `2,920 MB`), **`31/100`**, **`155` bulgu** (`90` Kritik, `65` Uyarı, `0` Bilgi), **`849.99 MB`** gerçek GPU sıkıştırılmış VRAM tasarrufu (`SARIF 82.8 KB`, `JUnit 53.7 KB`).
+  - **Öne Çıkan Gerçek Lyra Bulguları:** `SmokeSwirl_3_Flipbook_CHANNELPACK` (`8192×8192`, `85.33 MB` gerçek GPU VRAM), `T_FootStep_Decal` (`4096×2048` HDR, `85.33 MB`), `T_Quinn_01_N`/`T_Manny_01_N`/`T_Shotgun_N` (`4096×4096` BC5, `21.33 MB`), `B_CharacterSelection` (`110` zincirleme HardRef, **`512.13 MB`**, Derinlik `6`), `M_MannequinSmear` (`270` ifade), `M_UI_Base_HealthBar` (`320` ifade), `2× TMGS_NoMipmaps`, `2× UObjectRedirector`.
 
 ---
 
@@ -43,8 +43,10 @@
 
 - **Gerçek AAA Lyra Starter Game Benchmark (`v1.0.0-rc4`):** Önceden derlenmiş `Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` `LyraStarterGame\Plugins\Ombolix` içine kopyalanarak C++ derlemesiz `-Profile=PC_AAA` (`11.97s`, `3/100`, `60` bulgu, `2,079.95 MB`) ve `-Profile=Mobile_VR` (`10.91s`, `0/100`, `91` bulgu, `2,733.00 MB`) ölçümleri alındı; `docs/MEGAGRANTS_APPLICATION_PACK.md` ve `README.md` gerçek verilerle güncellendi.
 
+- **Gerçek GPU VRAM + Kalibre Skor + Tam Tarama (`-MaxAssets=0`) + CI PR Kapısı:** `OmbolixAssetAuditor` gerçek `CompressionSettings`/`PixelFormat` BPP hesabı (`BC1=0.5`, `BC3/BC5/BC7=1.0`, `RGBA8=4.0`, `HDR=8.0`), `OmbolixBenchmarkTracker` 2-rejimli üstel azalan skor eğrisi, `OmbolixAuditCommandlet` `-MaxAssets=0` tam tarama modu, `examples/ci/ombolix-pr-gate.yml` PR regresyon kapısı şablonu ve 2 yeni test (`30/30` `Ombolix.*` `Success`, `26/26` `pytest`) ile tam-tarama Lyra sonuçları (`PC_AAA: 45/100, 635.98 MB`; `Mobile_VR: 31/100, 849.99 MB`) mühürlendi.
+
 ---
 
 ## 3. Sıradaki Tek Adım (Onay Bekliyor)
 
-- **`Ombolix v1.0.0-rc4`** + gerçek **Lyra Starter Game** AAA benchmark kanıtları GitHub'a işlendi. MegaGrants başvurusu öncesi kalan son 2 insan adımı: Unreal Editor GUI'de 3 sekmeli `SOmbolixPanel` + canlı GPU `stat unit` kontrolü ve `docs/DEMO_VIDEO_SCRIPT.md` ile 3 dakikalık demo video kaydı (`[PENDING: DEMO_VIDEO_URL]`).
+- İstersen bu yeni GPU-VRAM + kalibre skor + `-MaxAssets=0` binary'sini içeren **`v1.0.0-rc5`** (veya `v1.0.0`) GitHub Release `.zip` paketini üretebiliriz, ya da Unreal Editor'de Lyra üzerinde yeni 3 sekmeli `SOmbolixPanel` ile canlı görsel test & 3 dakikalık demo video kaydına (`[PENDING: DEMO_VIDEO_URL]`) geçebilirsin.

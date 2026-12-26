@@ -46,6 +46,16 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	int32 MaxAllowedWarnings = -1;
 	FParse::Value(*Params, TEXT("MaxAllowedWarnings="), MaxAllowedWarnings);
 
+	int32 ParsedMaxAssets = -1;
+	const bool bHasMaxAssets = FParse::Value(*Params, TEXT("MaxAssets="), ParsedMaxAssets);
+	const int32 AssetLimit = bHasMaxAssets ? FMath::Max(0, ParsedMaxAssets) : 300;
+	const int32 BlueprintLimit = bHasMaxAssets ? FMath::Max(0, ParsedMaxAssets) : 200;
+	const int32 PackagingLimit = bHasMaxAssets ? FMath::Max(0, ParsedMaxAssets) : 250;
+	const int32 RefGraphLimit = bHasMaxAssets ? FMath::Max(0, ParsedMaxAssets) : 400;
+	const FString MaxAssetsLabel = bHasMaxAssets
+		? (AssetLimit == 0 ? TEXT("UNLIMITED") : FString::FromInt(AssetLimit))
+		: TEXT("DEFAULT(300/200/250/400)");
+
 	FString RulesFile;
 	FParse::Value(*Params, TEXT("RulesFile="), RulesFile);
 	RulesFile = RulesFile.TrimQuotes().TrimStartAndEnd();
@@ -73,8 +83,8 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
-	UE_LOG(LogOmbolix, Display, TEXT("OMBOLIX_CI_START: Project=%s OutputDir=%s FailOnCritical=%d"),
-		FApp::GetProjectName(), *OutputDir, bFailOnCritical ? 1 : 0);
+	UE_LOG(LogOmbolix, Display, TEXT("OMBOLIX_CI_START: Project=%s OutputDir=%s MaxAssets=%s FailOnCritical=%d"),
+		FApp::GetProjectName(), *OutputDir, *MaxAssetsLabel, bFailOnCritical ? 1 : 0);
 
 	// Ensure AssetRegistry is fully populated in headless commandlet mode
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -82,18 +92,18 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	AssetRegistry.SearchAllAssets(true);
 
 	// 1. Asset Auditor (Texture VRAM, StaticMesh, Material)
-	TArray<FOmbolixAuditFinding> Combined = FOmbolixAssetAuditor::ScanProjectAssets(300);
+	TArray<FOmbolixAuditFinding> Combined = FOmbolixAssetAuditor::ScanProjectAssets(AssetLimit);
 
 	// 2. Blueprint UEdGraph Analyzer
-	const TArray<FOmbolixAuditFinding> BpFindings = FOmbolixBlueprintAnalyzer::ScanProjectBlueprints(200);
+	const TArray<FOmbolixAuditFinding> BpFindings = FOmbolixBlueprintAnalyzer::ScanProjectBlueprints(BlueprintLimit);
 	Combined.Append(BpFindings);
 
 	// 2b. Physics, Audio & Packaging Auditor
-	const TArray<FOmbolixAuditFinding> PackagingFindings = FOmbolixPackagingAuditor::ScanProjectPackaging(250);
+	const TArray<FOmbolixAuditFinding> PackagingFindings = FOmbolixPackagingAuditor::ScanProjectPackaging(PackagingLimit);
 	Combined.Append(PackagingFindings);
 
 	// 3. Deep Transitive Reference Memory Graph
-	const TArray<FOmbolixRefChainReport> HeavyChains = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10, 400);
+	const TArray<FOmbolixRefChainReport> HeavyChains = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10, RefGraphLimit);
 	Combined.Append(FOmbolixReferenceGraph::ConvertToAuditFindings(HeavyChains));
 
 	Combined.Sort([](const FOmbolixAuditFinding& A, const FOmbolixAuditFinding& B)
@@ -119,6 +129,7 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	// 6. Write ombolix_ci_report.json
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetStringField(TEXT("project_name"), FApp::GetProjectName());
+	Root->SetStringField(TEXT("max_assets_mode"), MaxAssetsLabel);
 	Root->SetStringField(TEXT("timestamp"), FDateTime::Now().ToString(TEXT("%d.%m.%Y %H:%M:%S")));
 	Root->SetNumberField(TEXT("health_score"), Delta.Current.HealthScore);
 	Root->SetNumberField(TEXT("critical_count"), Delta.Current.CriticalCount);

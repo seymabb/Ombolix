@@ -1,0 +1,140 @@
+# Ombolix Studio CI/CD — Pull Request Regression Gate & SARIF Code Scanning
+#
+# Drop this file into `.github/workflows/ombolix-pr-gate.yml` in any Unreal Engine 5.8 project
+# that has the Ombolix plugin installed (`Plugins/Ombolix`) and a committed baseline at
+# `.ombolix/baseline.json`.
+#
+# Behavior:
+# - Runs headless `UOmbolixAuditCommandlet` (`-NullRHI`, zero Editor GUI required) with `-MaxAssets=0`
+#   for a full `/Game` audit.
+# - Uploads `ombolix_ci_report.sarif` (SARIF 2.1.0) to GitHub Code Scanning so reviewers see
+#   inline annotations directly in the Pull Request.
+# - Compares the current audit against `.ombolix/baseline.json` and fails the PR ONLY when
+#   NEW regressions are introduced (higher critical count or lower health score), without blocking
+#   PRs on pre-existing legacy project debt.
+
+name: Ombolix UE5 PR Quality Gate
+
+on:
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Built-in Ombolix rule profile (PC_AAA, Mobile_VR, Indie_Strict)"
+        required: false
+        default: "PC_AAA"
+      max_assets:
+        description: "Max assets per category (0 = unlimited full project scan)"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+  security-events: write
+
+env:
+  # Adjust these two paths to match your self-hosted Windows Unreal Engine 5.8 runner
+  UE_CMD: 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+  UPROJECT_PATH: '${{ github.workspace }}\YourGame.uproject'
+  OMBOLIX_PROFILE: '${{ github.event.inputs.profile || ''PC_AAA'' }}'
+  OMBOLIX_MAX_ASSETS: '${{ github.event.inputs.max_assets || ''0'' }}'
+  BASELINE_PATH: '${{ github.workspace }}\.ombolix\baseline.json'
+  REPORT_DIR: '${{ github.workspace }}\Saved\OmbolixCI'
+
+jobs:
+  ombolix-pr-audit:
+    name: UE 5.8 Headless Audit & Regression Gate
+    runs-on: [self-hosted, windows, ue5]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Ombolix headless full-project audit
+        shell: pwsh
+        run: |
+          if (Test-Path "$env:REPORT_DIR") { Remove-Item -Recurse -Force "$env:REPORT_DIR" }
+          New-Item -ItemType Directory -Force -Path "$env:REPORT_DIR" | Out-Null
+
+          & "$env:UE_CMD" "$env:UPROJECT_PATH" `
+            -run=OmbolixAudit `
+            "-Profile=$env:OMBOLIX_PROFILE" `
+            "-MaxAssets=$env:OMBOLIX_MAX_ASSETS" `
+            "-OutputDir=$env:REPORT_DIR" `
+            -unattended -nopause -NullRHI -nosplash
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "OmbolixAudit commandlet failed with exit code $LASTEXITCODE"
+            exit $LASTEXITCODE
+          }
+
+      - name: Upload SARIF 2.1.0 report to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: Saved/OmbolixCI/ombolix_ci_report.sarif
+          category: ombolix-ue5-audit
+
+      - name: Upload HTML, Markdown, JSON & JUnit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ombolix-pr-audit-reports
+          path: |
+            Saved/OmbolixCI/*.html
+            Saved/OmbolixCI/*.md
+            Saved/OmbolixCI/ombolix_ci_report.json
+            Saved/OmbolixCI/ombolix_ci_report.junit.xml
+            Saved/OmbolixCI/ombolix_ci_report.sarif
+
+      - name: Check for NEW regressions against .ombolix/baseline.json
+        shell: pwsh
+        run: |
+          $script = @'
+          import json
+          import os
+          import sys
+
+          report_path = os.path.join(os.environ["REPORT_DIR"], "ombolix_ci_report.json")
+          baseline_path = os.environ["BASELINE_PATH"]
+
+          with open(report_path, encoding="utf-8") as f:
+              current = json.load(f)
+
+          cur_score = int(current.get("health_score", 0))
+          cur_crit = int(current.get("critical_count", 0))
+          cur_warn = int(current.get("warning_count", 0))
+          cur_vram = float(current.get("estimated_potential_savings_mb", 0.0))
+
+          print(f"Current Audit -> Score: {cur_score}/100 | Critical: {cur_crit} | Warning: {cur_warn} | GPU VRAM Savings: {cur_vram:.2f} MB")
+
+          if not os.path.exists(baseline_path):
+              print(f"::warning::No baseline found at {baseline_path}. Commit Saved/OmbolixCI/baseline.json as .ombolix/baseline.json to enable PR regression gating.")
+              sys.exit(0)
+
+          with open(baseline_path, encoding="utf-8") as f:
+              baseline = json.load(f)
+
+          base_score = int(baseline.get("health_score", 100))
+          base_crit = int(baseline.get("critical_count", 0))
+          base_warn = int(baseline.get("warning_count", 0))
+
+          print(f"Baseline      -> Score: {base_score}/100 | Critical: {base_crit} | Warning: {base_warn}")
+
+          regressions = []
+          if cur_crit > base_crit:
+              regressions.append(f"New Critical findings introduced: {base_crit} -> {cur_crit} (+{cur_crit - base_crit})")
+          if cur_score < base_score:
+              regressions.append(f"Project Health Score regressed: {base_score}/100 -> {cur_score}/100 ({cur_score - base_score})")
+
+          if regressions:
+              for msg in regressions:
+                  print(f"::error::{msg}")
+              print("PR blocked due to new Ombolix performance/memory regressions. Review the SARIF annotations or HTML report.")
+              sys.exit(1)
+
+          print("PASS: Zero new regressions detected compared to .ombolix/baseline.json.")
+          '@
+          $script | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

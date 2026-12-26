@@ -93,5 +93,11 @@ public:
 	/** Formats findings into compact JSON summary suitable for Gemini [UE_CONTEXT]. */
 	static FString FormatAuditSummaryJson(const TArray<FOmbolixAuditFinding>& Findings);
 
+	/** Returns real GPU-compressed Bytes-Per-Pixel based on PixelFormat and CompressionSettings. */
+	static float GetTextureBytesPerPixel(const UTexture2D* Tex);
+
+	/** Estimates real GPU VRAM in MB for a UTexture2D (accounting for compression BPP and mip chain). */
+	static float EstimateTextureMemoryMB(const UTexture2D* Tex, int32 OverrideWidth = 0, int32 OverrideHeight = 0);
+
 	static FString SeverityToString(EOmbolixAuditSeverity Severity);
 };
