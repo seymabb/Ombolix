@@ -1,6 +1,6 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 15:12 (UTC+3)
+- **Son Güncelleme:** 26.12.2026 15:21 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
 - **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md` | **Dokümanlar:** `docs/` (`5` belge: `ARCHITECTURE`, `CI_CD_INTEGRATION`, `CUSTOM_RULES_GUIDE`, `MEGAGRANTS_APPLICATION_PACK`, `DEMO_VIDEO_SCRIPT`)
 
@@ -9,7 +9,7 @@
 ## 1. Doğrulanmış Mevcut Durum
 
 - **Çalışma Modeli:** Faz-Otonom Döngü aktif (`AGENTS.md` + `.agents/rules/ombolix-engineering.md`).
-- **Git Deposu:** Yerel `main` dalı + GitHub `origin/main` (`https://github.com/seymabb/Ombolix.git`) aktif — **`v1.0.0-rc3`** + 3 sekmeli Slate UI güncellemesi (commit hazırlanıyor); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
+- **Git Deposu:** Yerel `main` dalı + GitHub `origin/main` (`https://github.com/seymabb/Ombolix.git`) senkron — `v1.0.0-rc3` + 3 sekmeli Slate UI (`4c3c422`) + MegaGrants başvuru paketi güncellemesi; `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
 - **Backend (`v0.3.0` + Vision + Budget Shield + Chaos-Hardened):** `OmbolixBackend` — **`26/26` `pytest` (`0.86s`, `ExitCode=0`)** (`20` API/bütçe + `6` kaos senaryosu).
 - **UE5 Ortamı:** Unreal Engine **5.8.4** (`C:\Program Files\Epic Games\UE_5.8`), Visual Studio **18 Insiders** / **MSVC 14.52.37025** + Windows SDK `10.0.26100.0`.
 - **Hedef Proje:** `C:\Users\adems\Documents\Unreal Projects\OMBOLIX_DarkFantasy_Demo\OMBOLIX_DarkFantasy_Demo.uproject`
@@ -33,9 +33,10 @@
   - `SOmbolixPanel` 3 temiz sekmeye (`SWidgetSwitcher`) ayrıldı: (1) **Denetim (Offline)** — Profil seçici (`Indie_Strict`/`PC_AAA`/`Mobile_VR`), `Projeyi Tara (Offline Audit)`, Sağlık Skoru (`XX / 100`) + Kritik/Uyarı/Bilgi sayaçları, kaydırılabilir renkli bulgular, `HTML/MD/SARIF` rapor dışa aktarma; (2) **Onarım & Ölçüm (Offline)** — `BatchFixTextureMipmaps`, `OptimizeOverlappingMovableLights`, `FixComplexCollisionToDefault`, `DisableUnnecessaryStaticMeshTicks` (tek `FScopedTransaction` / `Ctrl+Z`) ve `Anlik FPS / Darbogaz Olc` (`OmbolixRuntimeProfiler`); (3) **AI & Vision (Opsiyonel)** — Canlı Backend durumu, `Backend Baslat / Yeniden Baslat`, `GET /api/v1/budget` günlük bütçe özeti, açık çevrimdışı uyarı bandı, sohbet, Viewport Vision ve `<OMBOLIX_ACTION>` Onayla/Reddet kartı.
   - `FOmbolixBackendManager`: `FetchBudgetAsync`, detaylı `LastErrorMessage`, NTFS Junction/symlink (`std::filesystem::weakly_canonical`) + `.venv` Python otomatik algılama ve `FCoreDelegates::OnPreExit` + `ShutdownModule` güvenli `TerminateProc(..., true)` kapanış garantisi eklendi.
   - Doğrulama: `Build.bat` (`BUILD_EXIT_CODE=0`, `6.58s`, `0` hata/uyarı) + `UnrealEditor-Cmd.exe` (`TEST_EXIT_CODE=0`, `28/28` `Ombolix.*` `Success`, `0 Failed`, port 8000 `uvicorn` artığı `0`).
+- **MegaGrants Başvuru Paketi Güncellemesi:** `docs/MEGAGRANTS_APPLICATION_PACK.md` içine gerçek GitHub repo/release URL'leri (`https://github.com/seymabb/Ombolix`, `.../releases/tag/v1.0.0-rc3`), *"Why Not Built-In UE5 Tools?"* karşılaştırma tablosu (`Unreal Insights`, `Size Map`, `Data Validation` vs Ombolix) ve *"Explicit v1.0 Non-Goals & v2.0 Roadmap"* (Blender `bpy` LOD/Decimate/Collision köprüsü) eklendi; `4c3c422` UI commit'i ile birlikte `origin/main`'e push edildi.
 
 ---
 
 ## 3. Sıradaki Tek Adım (Onay Bekliyor)
 
-- Yeni UI commit'ini `origin/main`'e push etmek ve gerekirse `RunUAT.bat BuildPlugin` + `scripts/build_release.ps1` ile dağıtım `.zip` arşivini bu UI ile yenilemek (veya Unreal Editor'de yeni 3 sekmeli `SOmbolixPanel`'i canlı görsel doğrulamak).
+- İstersen yeni 3 sekmeli UI binary'sini içerecek şekilde `RunUAT.bat BuildPlugin` + `scripts/build_release.ps1` ile dağıtım `.zip` paketini güncelleyebilir veya Unreal Editor'de yeni 3 sekmeli paneli açıp görsel doğrulama & demo çekimine geçebilirsin.

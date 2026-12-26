@@ -5,7 +5,8 @@
 - **License:** MIT (Open Source)
 - **Target Version:** Unreal Engine 5.8.4 (C++20 Editor Plugin + Optional Local FastAPI Router)
 - **Funding Requested:** `$20,000 USD`
-- **Repository & Release URL:** `[PENDING: GITHUB_REPO_AND_RELEASE_URL]`
+- **Repository URL:** https://github.com/seymabb/Ombolix
+- **Release Tag URL:** https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc3
 - **3-Minute Demo Video URL:** `[PENDING: DEMO_VIDEO_URL]`
 
 ---
@@ -29,7 +30,31 @@ Ombolix already ships as a clean-room verified precompiled Win64 plugin backed b
 
 ---
 
-## 3. Verified Engineering Proof Table (Current Repository State)
+## 3. Why Not Built-In UE5 Tools?
+
+Unreal Engine ships strong single-purpose diagnostic tools (`Unreal Insights`, `Size Map`, and `Data Validation`). Ombolix complements rather than replaces them by closing three operational gaps that smaller studios hit daily:
+
+| Capability | `Unreal Insights` | `Size Map` | `Data Validation` | **Ombolix (`v1.0`)** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Atomic One-Click `Ctrl+Z` Remediation** | Read-only trace profiler (manual fixes required) | Read-only reference/disk viewer | Reports warnings/errors; no built-in cross-domain solvers | **4 verified `FScopedTransaction` solvers** (`MaxTextureSize`, `NoMipmaps`, `Movable` shadow overlaps, Chaos `CTF_UseComplexAsSimple`, plus unused StaticMesh `Tick`)—every change reverts cleanly with a single `Ctrl+Z` |
+| **Cross-Domain Unified Health Score** | Runtime CPU/GPU timing only | Single-asset reference tree only | Per-asset save-time rules; no unified project score | **Single `0–100` calibrated score** (35-pt per-category cap) combining Textures, StaticMeshes, Materials, Blueprint `UEdGraph` Tick chains, Level lights/ticks, Chaos Physics, Audio/Redirectors, and Transitive Hard-Ref memory weight |
+| **Zero-Editor CI/CD (`SARIF 2.1.0` & `JUnit XML`)** | Requires trace capture + Insights UI review | Editor GUI only | No native `SARIF 2.1.0` PR annotations or `JUnit XML` gate | **Headless `UOmbolixAuditCommandlet`** (`-NullRHI`) emits **SARIF 2.1.0** (GitHub Code Scanning) + **JUnit XML** (GitLab/Jenkins) with platform profiles (`PC_AAA`, `Mobile_VR`, `Indie_Strict`) and `-FailOnCritical` / `-MaxAllowedWarnings` exit codes |
+
+---
+
+## 4. Explicit v1.0 Non-Goals & v2.0 Roadmap
+
+### Explicit v1.0 Non-Goals (Intentional Engineering Boundaries)
+- **No Unapproved Scene Mutations:** Ombolix never modifies levels, actors, or assets silently in the background. Every editor mutation requires an explicit user trigger or **Apply (`Ctrl+Z`)** confirmation and executes inside an atomic `FScopedTransaction`.
+- **No Generative 3D / Art Asset Synthesis:** Ombolix does not generate meshes, textures, or art assets from third-party models with unclear copyright provenance. It is strictly an engineering, auditing, profiling, and deterministic remediation tool for the studio's own assets.
+- **No Runtime Player API Costs:** Ombolix is an **Editor-only** plugin. Nothing ships into packaged games, no runtime network calls are added to builds, and players never incur cloud AI API bills.
+
+### v2.0 Roadmap
+- **Blender (`bpy`) Automated Mesh Optimization Bridge:** Add an optional offline headless Blender (`bpy`) pipeline for heavy non-Nanite StaticMeshes—automating LOD generation, silhouette-preserving Decimate passes, and clean convex collision hull authoring with automated UE5 re-import and `FScopedTransaction` rollback safety.
+
+---
+
+## 5. Verified Engineering Proof Table (Current Repository State)
 
 Every metric below is directly reproducible from this repository on **Unreal Engine 5.8.4** (`MSVC 14.52.37025`, Windows 11 x64):
 
@@ -46,7 +71,7 @@ Every metric below is directly reproducible from this repository on **Unreal Eng
 
 ---
 
-## 4. `$20,000` Milestone & Budget Breakdown
+## 6. `$20,000` Milestone & Budget Breakdown
 
 | Milestone | Timeline | Concrete Deliverables | Allocation (USD) |
 | :--- | :---: | :--- | :---: |
@@ -63,9 +88,10 @@ Every metric below is directly reproducible from this repository on **Unreal Eng
 
 ---
 
-## 5. Pre-Submission Checklist (Human Action Required Before Submitting)
+## 7. Pre-Submission Checklist (Human Action Required Before Submitting)
 
+- [x] **Push GitHub Repository & Tag:** `main` and `v1.0.0-rc3` published at https://github.com/seymabb/Ombolix and https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc3.
+- [ ] **Attach Precompiled Release ZIP on GitHub Releases:** Upload `Ombolix_v1.0.0-rc3_UE5.8_Win64.zip` + `.sha256` to the `v1.0.0-rc3` release page and confirm green GitHub Actions CI (`26/26` pytest + JSON/secret hygiene).
 - [ ] **Heavy-Scene Live GPU Benchmark (`[PENDING: LIVE_GPU_OR_LYRA_BENCHMARK]`):** Open Lyra Starter Game (or a dense UE 5.8 GPU project), capture live `stat unit` FPS/GPU ms + VRAM pool before and after applying Ombolix fixes, and replace the `[PENDING]` tag above with measured numbers.
 - [ ] **Record 3-Minute Demo Video (`[PENDING: DEMO_VIDEO_URL]`):** Follow `docs/DEMO_VIDEO_SCRIPT.md` (`1920x1080 @ 60fps`), upload unlisted to YouTube/Vimeo, and paste the link above.
-- [ ] **Publish GitHub Repository & Release (`[PENDING: GITHUB_REPO_AND_RELEASE_URL]`):** Push `main` + `v1.0.0-rc3` tag to GitHub, verify green GitHub Actions CI (`26/26` pytest + JSON/secret hygiene), upload `Ombolix_v1.0.0-rc3_UE5.8_Win64.zip` + `.sha256`, and paste the URLs above.
-- [ ] **Visual Interactive Editor Check:** Confirm live `FViewport::ReadPixels` Vision capture and `Ctrl+Z` Slate workflow on a GPU-enabled Unreal Editor session.
+- [ ] **Visual Interactive Editor Check:** Confirm live 3-tab `SOmbolixPanel` layout, `FViewport::ReadPixels` Vision capture, and `Ctrl+Z` Slate workflow on a GPU-enabled Unreal Editor session.
