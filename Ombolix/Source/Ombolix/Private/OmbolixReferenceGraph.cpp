@@ -236,11 +236,11 @@ TArray<FOmbolixAuditFinding> FOmbolixReferenceGraph::ConvertToAuditFindings(cons
 		}
 
 		FOmbolixAuditFinding F;
-		if (Rep.EstimatedTotalWeightMB >= 50.0f || Rep.TransitiveHardRefCount >= 40)
+		if (Rep.EstimatedTotalWeightMB >= 250.0f || Rep.TransitiveHardRefCount >= 150)
 		{
 			F.Severity = EOmbolixAuditSeverity::Critical;
 		}
-		else if (Rep.EstimatedTotalWeightMB >= 10.0f || Rep.TransitiveHardRefCount >= 15)
+		else if (Rep.EstimatedTotalWeightMB >= 100.0f || Rep.TransitiveHardRefCount >= 80)
 		{
 			F.Severity = EOmbolixAuditSeverity::Warning;
 		}

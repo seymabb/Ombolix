@@ -28,8 +28,13 @@ struct FOmbolixBenchmarkDelta
 class FOmbolixBenchmarkTracker
 {
 public:
+	static constexpr int32 MaxPenaltyPerCategory = 35;
+
 	/** Deterministic Project Health Score in [0..100]: max(0, 100 - Critical*12 - Warning*3). */
 	static int32 CalculateHealthScore(int32 CriticalCount, int32 WarningCount);
+
+	/** Calibrated Health Score with per-category penalty cap (MaxPenaltyPerCategory = 35). */
+	static int32 CalculateHealthScoreForFindings(const TArray<FOmbolixAuditFinding>& Findings);
 
 	/** Builds a snapshot from audit findings. */
 	static FOmbolixBenchmarkSnapshot BuildSnapshot(const TArray<FOmbolixAuditFinding>& Findings);

@@ -15,6 +15,38 @@ int32 FOmbolixBenchmarkTracker::CalculateHealthScore(int32 CriticalCount, int32 
 	return FMath::Clamp(RawScore, 0, 100);
 }
 
+int32 FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(const TArray<FOmbolixAuditFinding>& Findings)
+{
+	TMap<FString, int32> PenaltyByCategory;
+	for (const FOmbolixAuditFinding& F : Findings)
+	{
+		int32 Penalty = 0;
+		if (F.Severity == EOmbolixAuditSeverity::Critical)
+		{
+			Penalty = 12;
+		}
+		else if (F.Severity == EOmbolixAuditSeverity::Warning)
+		{
+			Penalty = 3;
+		}
+
+		if (Penalty > 0)
+		{
+			const FString CatKey = F.Category.TrimStartAndEnd().IsEmpty() ? TEXT("General") : F.Category.TrimStartAndEnd();
+			int32& CatTotal = PenaltyByCategory.FindOrAdd(CatKey);
+			CatTotal += Penalty;
+		}
+	}
+
+	int32 TotalCappedPenalty = 0;
+	for (const TPair<FString, int32>& Pair : PenaltyByCategory)
+	{
+		TotalCappedPenalty += FMath::Min(Pair.Value, MaxPenaltyPerCategory);
+	}
+
+	return FMath::Clamp(100 - TotalCappedPenalty, 0, 100);
+}
+
 FOmbolixBenchmarkSnapshot FOmbolixBenchmarkTracker::BuildSnapshot(const TArray<FOmbolixAuditFinding>& Findings)
 {
 	FOmbolixBenchmarkSnapshot Snap;
@@ -29,7 +61,7 @@ FOmbolixBenchmarkSnapshot FOmbolixBenchmarkTracker::BuildSnapshot(const TArray<F
 		Snap.EstimatedPotentialSavingsMB += F.EstimatedSavingsMB;
 	}
 
-	Snap.HealthScore = CalculateHealthScore(Snap.CriticalCount, Snap.WarningCount);
+	Snap.HealthScore = CalculateHealthScoreForFindings(Findings);
 	return Snap;
 }
 

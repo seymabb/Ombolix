@@ -1,6 +1,6 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 12:19 (UTC+3)
+- **Son Güncelleme:** 26.12.2026 12:30 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
 - **Yol Haritası:** `ROADMAP.md`
 
@@ -9,28 +9,30 @@
 ## 1. Doğrulanmış Mevcut Durum
 
 - **Çalışma Modeli:** Faz-Otonom Döngü aktif (`AGENTS.md` + `.agents/rules/ombolix-engineering.md`).
-- **Git Deposu:** Yerel `main` dalı aktif — `v0.6.0` (`8ce5de8`) -> `v0.7.0` (`3318350`) -> `v0.8.0` (`feat: Ombolix v0.8.0 - level lighting/tick auditor, health score benchmark, and CI/CD commandlet`); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
+- **Git Deposu:** Yerel `main` dalı aktif — `v0.6.0` (`8ce5de8`) -> `v0.7.0` (`3318350`) -> `v0.8.0` (`a38b4fd`) -> `v0.8.1` (`fix: Ombolix v0.8.1 - calibrated UE5 audit scoring, shadow overlap test, and v0.8 docs`); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
 - **Backend (`v0.3.0` + Multimodal Vision):** `OmbolixBackend` — `providers/` (`Gemini` aktif + multimodal `inlineData`; `Claude`, `DeepSeek`, `OpenAI`, `Ollama` 10 Ocak'ta `.env` anahtarıyla tak-çalıştır), 7 aksiyon Pydantic şeması, `17/17` çevrimdışı `pytest` (`0.72s`, `ExitCode=0`), GitHub Actions CI.
 - **UE5 Ortamı:** Unreal Engine **5.8.4** (`C:\Program Files\Epic Games\UE_5.8`), Visual Studio **18 Insiders** / **MSVC 14.52.37025** + Windows SDK `10.0.26100.0`.
 - **Hedef Proje:** `C:\Users\adems\Documents\Unreal Projects\OMBOLIX_DarkFantasy_Demo\OMBOLIX_DarkFantasy_Demo.uproject`
 - **Eklenti Bağlantısı (NTFS Junction):** `...\OMBOLIX_DarkFantasy_Demo\Plugins\Ombolix` -> `C:\Users\adems\Desktop\Ombolix_Proje\Ombolix`
-- **Bağımsız Dağıtım Paketi (`v0.8.0`):** `C:\Users\adems\Desktop\Ombolix_Proje\Saved\OmbolixPackage` (`RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`**, `53s`, `22/22` aksiyon).
-- **Headless UE5 Testleri:** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`38` test: `35` succeeded + `3` warnings, **`0 Failed`**; eklentinin **`14/14`** `Ombolix.*` testi tam `Success`).
-- **Canlı CI/CD Commandlet (`-run=OmbolixAudit`):** `UnrealEditor-Cmd.exe` -> **`COMMANDLET_EXIT_CODE=0`** (`1.49s`; `OMBOLIX_DarkFantasy_Demo` Skor: `0/100`, `16` bulgu [`10` Kritik Reference Chain + `6` Uyarı Material/BP], çıktılar: `Saved/OmbolixCI/ombolix_ci_report.json`, `.md`, `.html`, `baseline.json`).
+- **Bağımsız Dağıtım Paketi (`v0.8.1`):** `C:\Users\adems\Desktop\Ombolix_Proje\Saved\OmbolixPackage` (`RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`**, `1m 4s`, `BUILD SUCCESSFUL`).
+- **Headless UE5 Testleri (`v0.8.1`):** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`39` test: `36` succeeded + `3` warnings, **`0 Failed`**; eklentinin **`15/15`** `Ombolix.*` testi tam `Success`).
+- **Canlı CI/CD Commandlet (`-run=OmbolixAudit -FailOnCritical`):** `UnrealEditor-Cmd.exe` -> **`COMMANDLET_FAILONCRIT_EXIT_CODE=0`** (`OMBOLIX_DarkFantasy_Demo` kalibre Skor: **`82/100`**, `16` bulgu [`0` Kritik, `6` Uyarı Material/BP, `10` Bilgi Reference Chain], çıktılar: `Saved/OmbolixCI_v081/`).
+- **Dokümanlar:** `README.md` ve `MEGAGRANTS_PITCH.md` `v0.8.1` gerçek kanıtlarıyla güncellendi.
 
 ---
 
-## 2. Tamamlanan Fazlar (Faz 0 – Faz 8 Tamamı Mühürlendi)
+## 2. Tamamlanan Fazlar (Faz 0 – Faz 8.5 Tamamı Mühürlendi)
 
-- **Faz 0 – Faz 7:** Kalıcı kurallar, `OmbolixBridge` incelemesi, NTFS Junction, `LogOmbolix`, `TWeakPtr`/`GameThread`, `FTSTicker` Reference Guard, `UOmbolixSettings`, `FOmbolixActionExecutor` (7 aksiyon), `FOmbolixBackendManager`, modüler `providers/`, `FOmbolixAssetAuditor` (VRAM/StaticMesh/Material + `BatchOptimizeTextures` + `EnableNaniteForStaticMesh`), `FOmbolixBlueprintAnalyzer` (`UEdGraph`), `FOmbolixViewportCapture` (Multimodal Vision), `FOmbolixReferenceGraph` (Transitive Memory Chains), `FOmbolixReportExporter`, `LICENSE`/`README.md`/`MEGAGRANTS_PITCH.md` (`v0.6.0` & `v0.7.0`).
-- **Faz 8 (8.1 – 8.4 — Sahne Işık/Tick Denetçisi, Sağlık Skoru & Stüdyo CI/CD Commandlet):**
-  - **Adım 8.1.1 (`OmbolixLevelAuditor.h/.cpp` + `SOmbolixPanel`):** Movable gölgeli Point/Spot ışık `AttenuationRadius` çakışması (`>= 3` ışık -> `Warning`/`Critical`) + gereksiz `AStaticMeshActor` `bCanEverTick` tespiti + tek `FScopedTransaction` içinde `DisableUnnecessaryStaticMeshTicks`. `Build.bat` `ExitCode=0` (`12.11s`).
-  - **Adım 8.2.1 (`OmbolixBenchmarkTracker.h/.cpp` + `OmbolixReportExporter` + `SOmbolixPanel`):** Deterministik Sağlık Skoru (`0..100`), `baseline.json` Önce/Sonra Delta takibi, `.md`/`.html` üstüne Önce/Sonra tablosu ve panelde canlı `Skor: XX/100`. `Build.bat` `ExitCode=0` (`12.10s`).
-  - **Adım 8.3.1 (`OmbolixAuditCommandlet.h/.cpp`):** `-run=OmbolixAudit -OutputDir="..." [-FailOnCritical]` CI/CD commandlet (`ombolix_ci_report.json`, `.md`, `.html`, `baseline.json`). `Build.bat` `ExitCode=0` (`12.21s`).
-  - **Adım 8.4.1 (`OmbolixAutomationTests.cpp` + Doğrulama):** `LevelAuditorTickFix` (`Detected=1, FixedCount=1`) + `ScoreAndDelta` (`67->97/100, +30, 40.00MB`) -> `Build.bat` `ExitCode=0` (`5.97s`), headless `38` test (`0 Failed`, `14/14` `Ombolix.*` `Success`), canlı `-run=OmbolixAudit` `ExitCode=0` (`1.49s`), `RunUAT.bat BuildPlugin` `ExitCode=0` (`53s`).
+- **Faz 0 – Faz 8:** Kalıcı kurallar, `OmbolixBridge` incelemesi, NTFS Junction, `LogOmbolix`, `TWeakPtr`/`GameThread`, `FTSTicker` Reference Guard, `UOmbolixSettings`, `FOmbolixActionExecutor` (7 aksiyon), `FOmbolixBackendManager`, modüler `providers/`, `FOmbolixAssetAuditor` (VRAM/StaticMesh/Material + `BatchOptimizeTextures` + `EnableNaniteForStaticMesh`), `FOmbolixBlueprintAnalyzer`, `FOmbolixViewportCapture` (Multimodal Vision), `FOmbolixReferenceGraph`, `FOmbolixLevelAuditor`, `FOmbolixBenchmarkTracker`, `UOmbolixAuditCommandlet`, `FOmbolixReportExporter`.
+- **Faz 8.5 (Kalibrasyon, Eksik Stres Testleri & `v0.8.1` Doküman Eşitleme):**
+  - `FOmbolixReferenceGraph` UE5 üretim eşikleri (`>= 250 MB` / `>= 150` ref `Critical`, `>= 100 MB` / `>= 80` ref `Warning`, altı `Info`).
+  - `FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings`: kategori başına max `35` puan ceza tavanı (`MaxPenaltyPerCategory = 35`).
+  - `Ombolix.Audit.LevelAuditorShadowOverlap` (`SpawnedLights=4, LightingFindings=4`) + `Ombolix.Benchmark.ScoreAndDelta` (`SingleCatFloodScore=65/100`) eklendi ve doğrulandı (`15/15` `Ombolix.*` `Success`).
+  - Canlı `-run=OmbolixAudit -FailOnCritical` -> `ExitCode=0`, kalibre skor **`82/100`** (`0` Kritik, `6` Uyarı, `10` Bilgi).
+  - `README.md` ve `MEGAGRANTS_PITCH.md` `v0.8.1` kanıtlarıyla eşitlendi; `RunUAT.bat BuildPlugin` `ExitCode=0`.
 
 ---
 
 ## 3. Sıradaki Tek Adım (Onay Bekliyor)
 
-- `v0.8.0` yerel Git'e mühürlendi ve tüm doğrulamalar (`Build.bat`, `pytest`, headless `UnrealEditor-Cmd.exe`, canlı `-run=OmbolixAudit`, `RunUAT.bat BuildPlugin`) `ExitCode=0` ile geçti. İsteğe bağlı olarak GitHub uzak deposuna (`git remote add origin` + `git push`) yükleme veya `README.md` / `MEGAGRANTS_PITCH.md` belgelerini `v0.8.0` metrikleriyle güncelleme yapılabilir.
+- `v0.8.1` yerel Git'e mühürlendi; proje artık doğrudan GitHub'a (`git remote add origin` + `git push`), Epic MegaGrants başvurusuna veya UE 5.8.4 Editör içi 3 dakikalık demo çekimine hazır.

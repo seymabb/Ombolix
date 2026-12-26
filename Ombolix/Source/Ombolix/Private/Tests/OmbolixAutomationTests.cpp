@@ -9,6 +9,8 @@
 #include "OmbolixSettings.h"
 #include "OmbolixViewportCapture.h"
 #include "Editor.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/PointLight.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -491,6 +493,73 @@ bool FOmbolixLevelAuditorTickFixTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixLevelAuditorShadowOverlapTest,
+	"Ombolix.Audit.LevelAuditorShadowOverlap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixLevelAuditorShadowOverlapTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	TestNotNull(TEXT("Editor World must be available for LevelAuditorShadowOverlap test"), World);
+	if (!World)
+	{
+		return false;
+	}
+
+	TArray<APointLight*> SpawnedLights;
+	const FVector ClusterOrigin(15000.0, 15000.0, 500.0);
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	for (int32 i = 0; i < 4; ++i)
+	{
+		APointLight* Light = World->SpawnActor<APointLight>(
+			APointLight::StaticClass(),
+			ClusterOrigin + FVector(i * 10.0, 0.0, 0.0),
+			FRotator::ZeroRotator,
+			SpawnParams);
+		if (Light && Light->PointLightComponent)
+		{
+			Light->PointLightComponent->SetMobility(EComponentMobility::Movable);
+			Light->PointLightComponent->SetCastShadows(true);
+			Light->PointLightComponent->SetAttenuationRadius(1000.0f);
+			SpawnedLights.Add(Light);
+		}
+	}
+
+	TestEqual(TEXT("4 transient Movable shadow-casting PointLights must spawn"), SpawnedLights.Num(), 4);
+
+	const TArray<FOmbolixAuditFinding> Findings = FOmbolixLevelAuditor::AuditWorld(World);
+	int32 LightingOverlapFindings = 0;
+	for (const FOmbolixAuditFinding& F : Findings)
+	{
+		if (F.Category.Equals(TEXT("Lighting")))
+		{
+			++LightingOverlapFindings;
+		}
+	}
+
+	TestTrue(TEXT("LevelAuditor must detect overlapping Movable shadow-casting lights (>= 1 Lighting finding)"),
+		LightingOverlapFindings >= 1);
+
+	AddInfo(FString::Printf(TEXT("OMBOLIX_LEVEL_SHADOW_OVERLAP: SpawnedLights=%d LightingFindings=%d"),
+		SpawnedLights.Num(), LightingOverlapFindings));
+
+	for (APointLight* Light : SpawnedLights)
+	{
+		if (IsValid(Light))
+		{
+			Light->Destroy();
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FOmbolixBenchmarkScoreAndDeltaTest,
 	"Ombolix.Benchmark.ScoreAndDelta",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
@@ -503,6 +572,7 @@ bool FOmbolixBenchmarkScoreAndDeltaTest::RunTest(const FString& Parameters)
 	{
 		FOmbolixAuditFinding Crit;
 		Crit.Severity = EOmbolixAuditSeverity::Critical;
+		Crit.Category = TEXT("Texture VRAM");
 		Crit.EstimatedSavingsMB = 20.0f;
 		BeforeFindings.Add(Crit);
 	}
@@ -510,6 +580,7 @@ bool FOmbolixBenchmarkScoreAndDeltaTest::RunTest(const FString& Parameters)
 	{
 		FOmbolixAuditFinding Warn;
 		Warn.Severity = EOmbolixAuditSeverity::Warning;
+		Warn.Category = TEXT("Material");
 		Warn.EstimatedSavingsMB = (i == 0) ? 10.0f : 0.0f;
 		BeforeFindings.Add(Warn);
 	}
@@ -518,6 +589,7 @@ bool FOmbolixBenchmarkScoreAndDeltaTest::RunTest(const FString& Parameters)
 	{
 		FOmbolixAuditFinding Warn;
 		Warn.Severity = EOmbolixAuditSeverity::Warning;
+		Warn.Category = TEXT("Material");
 		Warn.EstimatedSavingsMB = 10.0f;
 		AfterFindings.Add(Warn);
 	}
@@ -532,11 +604,24 @@ bool FOmbolixBenchmarkScoreAndDeltaTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("CriticalDelta must be -2"), Delta.CriticalDelta, -2);
 	TestEqual(TEXT("WarningDelta must be -2"), Delta.WarningDelta, -2);
 	TestTrue(TEXT("SavedVramMB must be ~40.0 MB"), FMath::IsNearlyEqual(Delta.SavedVramMB, 40.0f, 0.01f));
-	TestEqual(TEXT("Score lower clamp must be 0"), FOmbolixBenchmarkTracker::CalculateHealthScore(20, 0), 0);
+	TestEqual(TEXT("Raw score lower clamp must be 0"), FOmbolixBenchmarkTracker::CalculateHealthScore(20, 0), 0);
+
+	// Verify per-category penalty cap (MaxPenaltyPerCategory = 35)
+	TArray<FOmbolixAuditFinding> SingleCategoryFlood;
+	for (int32 i = 0; i < 10; ++i)
+	{
+		FOmbolixAuditFinding Crit;
+		Crit.Severity = EOmbolixAuditSeverity::Critical;
+		Crit.Category = TEXT("Reference Graph");
+		SingleCategoryFlood.Add(Crit);
+	}
+	const int32 CappedScore = FOmbolixBenchmarkTracker::CalculateHealthScoreForFindings(SingleCategoryFlood);
+	TestEqual(TEXT("Single category flood must cap penalty at 35 -> Score 65"),
+		CappedScore, 100 - FOmbolixBenchmarkTracker::MaxPenaltyPerCategory);
 
 	AddInfo(FString::Printf(
-		TEXT("OMBOLIX_BENCHMARK_DELTA: Before=%d/100 After=%d/100 Delta=%+d SavedVRAM=%.2fMB"),
-		BeforeSnap.HealthScore, AfterSnap.HealthScore, Delta.ScoreDelta, Delta.SavedVramMB));
+		TEXT("OMBOLIX_BENCHMARK_DELTA: Before=%d/100 After=%d/100 Delta=%+d SavedVRAM=%.2fMB SingleCatFloodScore=%d/100"),
+		BeforeSnap.HealthScore, AfterSnap.HealthScore, Delta.ScoreDelta, Delta.SavedVramMB, CappedScore));
 
 	return true;
 }
