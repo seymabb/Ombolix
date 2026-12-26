@@ -6,7 +6,7 @@
 - **Target Version:** Unreal Engine 5.8.4 (C++20 Editor Plugin + Optional Local FastAPI Router)
 - **Funding Requested:** `$20,000 USD`
 - **Repository URL:** https://github.com/seymabb/Ombolix
-- **Release Tag URL:** https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc4
+- **Release Tag URL:** https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc5
 - **3-Minute Demo Video URL:** `[PENDING: DEMO_VIDEO_URL]`
 
 ---
@@ -65,7 +65,7 @@ Every metric below is directly reproducible from this repository on **Unreal Eng
 | **1,000-Finding Scale Benchmark** | `Ombolix.Stress.ScalePerformance` (`1,000` synthetic findings across 5 categories) | **Scoring + JSON serialization in `0.163 ms`** (`< 100 ms` target) |
 | **Platform Profile Calibration Proof** | Live `-run=OmbolixAudit` on `OMBOLIX_DarkFantasy_Demo` and full-project `LyraStarterGame` | Diminishing-returns exponential scoring keeps AAA profiles readable without collapsing to `0`: Lyra `PC_AAA` **`45 / 100`** vs `Mobile_VR` **`31 / 100`** |
 | **CI/CD Gate & Standard Artifacts** | Live `-run=OmbolixAudit -FailOnCritical` (`ExitCode=0`), `-MaxAllowedWarnings=0` (`ExitCode=1`), and drop-in PR regression gate (`examples/ci/ombolix-pr-gate.yml`) | Verified **SARIF 2.1.0**, **JUnit XML**, `.json`, `.md`, `.html`, `baseline.json` (fails PRs only on NEW regressions) |
-| **Clean-Room Blueprint-Only ZIP Install** | Extracted `Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` into empty UE 5.8 Blueprint project (zero C++ build) | **`ExitCode=0`**, precompiled DLL + `Mobile_VR.json` loaded cleanly with `0 error(s), 0 warning(s)`, all `6` CI reports emitted |
+| **Clean-Room Blueprint-Only ZIP Install** | Extracted `Ombolix_v1.0.0-rc5_UE5.8_Win64.zip` into empty UE 5.8 Blueprint project (zero C++ build, `-Profile=Mobile_VR -MaxAssets=0`) | **`ExitCode=0`**, precompiled DLL + `Mobile_VR.json` loaded cleanly with `0 error(s), 0 warning(s)`, all `6` CI reports emitted |
 | **Backend API, Budget Shield & Chaos Suite** | `python -m pytest -v tests/` (20 API/Budget/Vision + 6 chaos scenarios: corrupt ledger, 429/500/timeout fallback, secret redaction, bad Base64, broken action tags, 0-key mode) | **`26 / 26` Passed** (`1.09s`, `ExitCode=0`, GitHub Actions CI run `51947906000` green in `16s`) |
 | **Real AAA Full-Scan Benchmark: Epic `LyraStarterGame` (UE 5.8.4)** | Drop-in precompiled plugin into `LyraStarterGame\Plugins\Ombolix` (zero C++ build) -> `-run=OmbolixAudit -MaxAssets=0 -Profile=PC_AAA` & `-Profile=Mobile_VR` (`-NullRHI`) | **Full `/Game` (`419` assets, `127` Blueprints, `2,840` root packages):** **`PC_AAA`: `11.22s`, `45 / 100`, `96` findings (`7` Crit / `89` Warn), `635.98 MB` real GPU-compressed VRAM savings** (`SARIF 51.8 KB`) · **`Mobile_VR`: `10.38s`, `31 / 100`, `155` findings (`90` Crit / `65` Warn), `849.99 MB` real GPU-compressed VRAM savings** (`SARIF 82.8 KB`) |
 
@@ -107,8 +107,8 @@ Executed directly on Epic's unmodified **Lyra Starter Game (`5.8`)** with **zero
 
 ## 7. Pre-Submission Checklist (Human Action Required Before Submitting)
 
-- [x] **Push GitHub Repository & Tag:** `main` and `v1.0.0-rc4` published at https://github.com/seymabb/Ombolix and https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc4.
-- [x] **Verify Precompiled Release ZIP & Green CI:** `Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` (`18.47 MB`) + `.sha256` published as `Latest` release and GitHub Actions CI (`51947906000`, `26/26` pytest + JSON/secret hygiene) verified green (`16s`).
+- [x] **Push GitHub Repository & Tag:** `main` and `v1.0.0-rc5` published at https://github.com/seymabb/Ombolix and https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc5.
+- [x] **Verify Precompiled Release ZIP & Green CI:** `Ombolix_v1.0.0-rc5_UE5.8_Win64.zip` + `.sha256` published as `Latest` release and GitHub Actions CI (`26/26` pytest + JSON/secret hygiene) verified green.
 - [x] **Real AAA Full-Project Audit Benchmark (`LyraStarterGame`, UE 5.8.4, `-MaxAssets=0`):** Executed full `/Game` (`419` assets, `127` Blueprints, `2,840` root packages) headless audits on Epic's unmodified `LyraStarterGame` with real GPU-compressed BPP VRAM and calibrated scoring (`PC_AAA`: `11.22s`, `45/100`, `96` findings, `635.98 MB` GPU VRAM savings; `Mobile_VR`: `10.38s`, `31/100`, `155` findings, `849.99 MB` GPU VRAM savings).
 - [ ] **Record 3-Minute Demo Video (`[PENDING: DEMO_VIDEO_URL]`):** Follow `docs/DEMO_VIDEO_SCRIPT.md` (`1920x1080 @ 60fps`), upload unlisted to YouTube/Vimeo, and paste the link above.
 - [ ] **Visual Interactive Editor & Live GPU `stat unit` Check:** Confirm live 3-tab `SOmbolixPanel` layout, `FViewport::ReadPixels` Vision capture, `Ctrl+Z` Slate workflow, and live GPU `stat unit` frame-time capture on a GPU-enabled Unreal Editor session.

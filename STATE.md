@@ -1,6 +1,6 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 18:16 (UTC+3)
+- **Son Güncelleme:** 26.12.2026 18:22 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
 - **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md` | **Dokümanlar:** `docs/` (`5` belge: `ARCHITECTURE`, `CI_CD_INTEGRATION`, `CUSTOM_RULES_GUIDE`, `MEGAGRANTS_APPLICATION_PACK`, `DEMO_VIDEO_SCRIPT`)
 
@@ -9,14 +9,14 @@
 ## 1. Doğrulanmış Mevcut Durum
 
 - **Çalışma Modeli:** Faz-Otonom Döngü aktif (`AGENTS.md` + `.agents/rules/ombolix-engineering.md`).
-- **Git Deposu:** Yerel `main` dalı + GitHub `origin/main` (`https://github.com/seymabb/Ombolix.git`) senkron — **`v1.0.0-rc4`** (tagged & GitHub Release); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
-- **Backend (`v0.3.0` + Vision + Budget Shield + Chaos-Hardened):** `OmbolixBackend` — **`26/26` `pytest` (`0.88s`, `ExitCode=0`)** (`20` API/bütçe + `6` kaos senaryosu).
+- **Git Deposu:** Yerel `main` dalı + GitHub `origin/main` (`https://github.com/seymabb/Ombolix.git`) senkron — **`v1.0.0-rc5`** (`Latest` Release; `v1.0.0-rc4` ve `v1.0.0-rc3` `Pre-release`); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
+- **Backend (`v0.3.0` + Vision + Budget Shield + Chaos-Hardened):** `OmbolixBackend` — **`26/26` `pytest` (`1.09s`, `ExitCode=0`)** (`20` API/bütçe + `6` kaos senaryosu).
 - **UE5 Ortamı:** Unreal Engine **5.8.4** (`C:\Program Files\Epic Games\UE_5.8`), Visual Studio **18 Insiders** / **MSVC 14.52.37025** + Windows SDK `10.0.26100.0`.
 - **Hedef Proje:** `C:\Users\adems\Documents\Unreal Projects\OMBOLIX_DarkFantasy_Demo\OMBOLIX_DarkFantasy_Demo.uproject`
-- **Final Dağıtım & Release Arşivi (`v1.0.0-rc4` — 3 Sekmeli UI + Clean-Room & Güvenlik Doğrulandı):**
-  - `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`** (`BUILD SUCCESSFUL`, `1m 10s`, Ombolix kodunda `0` hata/uyarı).
-  - `Saved/Releases/Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` (`18,474,410` bayt, `SHA256: afba7876ab0403cd305044711a034948b9a36ae5e6f3e85fcc6c50f30dbcd187`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`).
-  - **Clean-Room Sıfır Blueprint-Only Proje Testi (`v1.0.0-rc4`):** C++ derlemesi olmadan `-run=OmbolixAudit -Profile=Mobile_VR` -> **`ExitCode=0`**, `Success - 0 error(s), 0 warning(s)`, `Mobile_VR.json` yüklendi, `6` çıktı dosyası üretildi ve geçici test klasörü silindi.
+- **Final Dağıtım & Release Arşivi (`v1.0.0-rc5` — Gerçek GPU VRAM + Kalibre Skor + `-MaxAssets=0` + Clean-Room Doğrulandı):**
+  - `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`** (`BUILD SUCCESSFUL`).
+  - `Saved/Releases/Ombolix_v1.0.0-rc5_UE5.8_Win64.zip` (`18,515,329` bayt, `SHA256: 075678925e69082ad37dc6183b1f060855a42e9db7a097250673a02938b13175`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`).
+  - **Clean-Room Sıfır Blueprint-Only Proje Testi (`v1.0.0-rc5`):** C++ derlemesi olmadan `-run=OmbolixAudit -Profile=Mobile_VR -MaxAssets=0` -> **`ExitCode=0`**, `Success - 0 error(s), 0 warning(s)`, `Mobile_VR.json` (`MaxAssets=UNLIMITED`) yüklendi, `6` çıktı dosyası üretildi ve geçici test klasörü silindi.
 - **Headless UE5 Testleri:** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`54` test: `50` succeeded + `4` warnings, **`0 Failed`**; eklentinin **`30/30`** `Ombolix.*` testi tam `Success`, yeni `CompressedVramEstimate` + `CalibratedCurve` dahil).
 - **Gerçek AAA Tam Proje Benchmark (`LyraStarterGame`, UE 5.8.4 — `-MaxAssets=0`, Gerçek GPU Sıkıştırılmış VRAM & Kalibre Skor):**
   - Tarama Kapsamı: **`419`** asset (`UTexture2D`/`UStaticMesh`/`UMaterial`) + **`127`** Blueprint + Packaging + **`2,840`** Reference Graph kök paketi (`0` C++ derleme).
@@ -45,8 +45,10 @@
 
 - **Gerçek GPU VRAM + Kalibre Skor + Tam Tarama (`-MaxAssets=0`) + CI PR Kapısı:** `OmbolixAssetAuditor` gerçek `CompressionSettings`/`PixelFormat` BPP hesabı (`BC1=0.5`, `BC3/BC5/BC7=1.0`, `RGBA8=4.0`, `HDR=8.0`), `OmbolixBenchmarkTracker` 2-rejimli üstel azalan skor eğrisi, `OmbolixAuditCommandlet` `-MaxAssets=0` tam tarama modu, `examples/ci/ombolix-pr-gate.yml` PR regresyon kapısı şablonu ve 2 yeni test (`30/30` `Ombolix.*` `Success`, `26/26` `pytest`) ile tam-tarama Lyra sonuçları (`PC_AAA: 45/100, 635.98 MB`; `Mobile_VR: 31/100, 849.99 MB`) mühürlendi.
 
+- **Release `v1.0.0-rc5` (Gerçek GPU VRAM + Kalibre Skor + `-MaxAssets=0` Win64 Paketi):** `CHANGELOG.md` ve `docs/MEGAGRANTS_APPLICATION_PACK.md` `v1.0.0-rc5` olarak güncellendi; `Ombolix_v1.0.0-rc5_UE5.8_Win64.zip` (`18,515,329 B`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`), Clean-Room `-Profile=Mobile_VR -MaxAssets=0` testi (`ExitCode=0`, `0` hata/uyarı, `6` rapor) doğrulandı; `v1.0.0-rc5` `Latest` olarak yayınlandı (`v1.0.0-rc4` `Pre-release`).
+
 ---
 
 ## 3. Sıradaki Tek Adım (Onay Bekliyor)
 
-- İstersen bu yeni GPU-VRAM + kalibre skor + `-MaxAssets=0` binary'sini içeren **`v1.0.0-rc5`** (veya `v1.0.0`) GitHub Release `.zip` paketini üretebiliriz, ya da Unreal Editor'de Lyra üzerinde yeni 3 sekmeli `SOmbolixPanel` ile canlı görsel test & 3 dakikalık demo video kaydına (`[PENDING: DEMO_VIDEO_URL]`) geçebilirsin.
+- **`Ombolix v1.0.0-rc5`** GitHub'da `Latest` Release olarak yayınlandı. MegaGrants başvurusu öncesi kalan tek insan adımı: Unreal Editor'de Lyra üzerinde 3 sekmeli `SOmbolixPanel` ile canlı görsel doğrulama ve [DEMO_VIDEO_SCRIPT.md](file:///c:/Users/adems/Desktop/Ombolix_Proje/docs/DEMO_VIDEO_SCRIPT.md) ile 3 dakikalık demo video kaydı (`[PENDING: DEMO_VIDEO_URL]`).

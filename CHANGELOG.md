@@ -4,6 +4,20 @@ All notable changes to **Ombolix (UE 5.8 Engineering, Performance Auditing & Und
 
 ---
 
+## [v1.0.0-rc5] — 2026-12-26
+### Added
+- **Real GPU-Compressed VRAM Calculation (`OmbolixAssetAuditor`):** Replaced the fixed 4-byte RGBA fallback in headless/uncooked mode with real `CompressionSettings` & `EPixelFormat` BPP calculation (`BC1/BC4=0.5`, `BC3/BC5/BC6H/BC7=1.0`, `RGBA8=4.0`, `HDR FloatRGBA=8.0`, `HDR_F32=16.0` × `1.3333` mip-chain). Verified by new `Ombolix.AssetAuditor.CompressedVramEstimate` automation test.
+- **Calibrated Two-Regime Exponential Health Score (`OmbolixBenchmarkTracker`):** Replaced linear clipping with a diminishing-returns per-category exponential curve (`MaxPenaltyPerCategory = 35`) so small scenes still feel Critical bugs immediately (`1` Crit -> `92/100`) while large AAA projects keep clear, non-zero separation between profiles. Verified by new `Ombolix.Scoring.CalibratedCurve` test (**`30 / 30`** `Ombolix.*` UE5 tests, `0 Failed`).
+- **Full-Project Unlimited Scan Mode (`OmbolixAuditCommandlet`):** Added `-MaxAssets=0` (unlimited full `/Game` scan across AssetAuditor, BlueprintAnalyzer, PackagingAuditor, and ReferenceGraph) while keeping fast default caps when omitted.
+- **Drop-In Studio CI/CD PR Regression Gate (`examples/ci/ombolix-pr-gate.yml`):** Ready-to-copy Windows self-hosted GitHub Actions workflow comparing `-MaxAssets=0` audits against `.ombolix/baseline.json` (fails PRs only on **new** regressions) and uploading `SARIF 2.1.0` to GitHub Code Scanning.
+
+### Verified — Full-Project Epic `LyraStarterGame` (UE 5.8.4, `-MaxAssets=0`, Zero C++ Build)
+- Scanned 100% of Lyra `/Game` (**`419`** assets, **`127`** Blueprints, Packaging, and **`2,840`** Reference Graph root packages) in **`~10–11s`**:
+  - **`PC_AAA`:** `11.22s`, **`45 / 100`**, `96` findings (`7` Crit / `89` Warn), **`635.98 MB`** real GPU-compressed VRAM savings (`SARIF 51.8 KB`, `JUnit 33.6 KB`).
+  - **`Mobile_VR`:** `10.38s`, **`31 / 100`**, `155` findings (`90` Crit / `65` Warn), **`849.99 MB`** real GPU-compressed VRAM savings (`SARIF 82.8 KB`, `JUnit 53.7 KB`).
+
+---
+
 ## [v1.0.0-rc4] — 2026-12-26
 ### Changed
 - **3-Tab Slate Workspace Overhaul (`SOmbolixPanel.h/.cpp`):** Replaced the single crowded top bar with a clean `SWidgetSwitcher` 3-tab layout separating **100% offline C++ tooling** from optional AI features:
