@@ -1,6 +1,6 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 15:21 (UTC+3)
+- **Son Güncelleme:** 26.12.2026 15:29 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
 - **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md` | **Dokümanlar:** `docs/` (`5` belge: `ARCHITECTURE`, `CI_CD_INTEGRATION`, `CUSTOM_RULES_GUIDE`, `MEGAGRANTS_APPLICATION_PACK`, `DEMO_VIDEO_SCRIPT`)
 
@@ -9,14 +9,14 @@
 ## 1. Doğrulanmış Mevcut Durum
 
 - **Çalışma Modeli:** Faz-Otonom Döngü aktif (`AGENTS.md` + `.agents/rules/ombolix-engineering.md`).
-- **Git Deposu:** Yerel `main` dalı + GitHub `origin/main` (`https://github.com/seymabb/Ombolix.git`) senkron — `v1.0.0-rc3` + 3 sekmeli Slate UI (`4c3c422`) + MegaGrants başvuru paketi güncellemesi; `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
-- **Backend (`v0.3.0` + Vision + Budget Shield + Chaos-Hardened):** `OmbolixBackend` — **`26/26` `pytest` (`0.86s`, `ExitCode=0`)** (`20` API/bütçe + `6` kaos senaryosu).
+- **Git Deposu:** Yerel `main` dalı + GitHub `origin/main` (`https://github.com/seymabb/Ombolix.git`) senkron — **`v1.0.0-rc4`** (tagged & GitHub Release); `.env`, `Saved/`, `Binaries/`, `Intermediate/` hariç.
+- **Backend (`v0.3.0` + Vision + Budget Shield + Chaos-Hardened):** `OmbolixBackend` — **`26/26` `pytest` (`0.88s`, `ExitCode=0`)** (`20` API/bütçe + `6` kaos senaryosu).
 - **UE5 Ortamı:** Unreal Engine **5.8.4** (`C:\Program Files\Epic Games\UE_5.8`), Visual Studio **18 Insiders** / **MSVC 14.52.37025** + Windows SDK `10.0.26100.0`.
 - **Hedef Proje:** `C:\Users\adems\Documents\Unreal Projects\OMBOLIX_DarkFantasy_Demo\OMBOLIX_DarkFantasy_Demo.uproject`
-- **Final Dağıtım & Release Arşivi (`v1.0.0-rc3` — Clean-Room & Güvenlik Doğrulandı):**
-  - `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`** (`BUILD SUCCESSFUL`).
-  - `Saved/Releases/Ombolix_v1.0.0-rc3_UE5.8_Win64.zip` (`17,442,180` bayt, `SHA256: edc8c5424e1c3afe3a4307966778ab5d122c54646d4133e04e77abdf905e9014`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`).
-  - **Clean-Room Sıfır Blueprint-Only Proje Testi:** C++ derlemesi olmadan `-run=OmbolixAudit -Profile=Mobile_VR` -> **`ExitCode=0`**, `0` profil uyarısı, `6` çıktı dosyası.
+- **Final Dağıtım & Release Arşivi (`v1.0.0-rc4` — 3 Sekmeli UI + Clean-Room & Güvenlik Doğrulandı):**
+  - `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`** (`BUILD SUCCESSFUL`, `1m 10s`, Ombolix kodunda `0` hata/uyarı).
+  - `Saved/Releases/Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` (`18,474,410` bayt, `SHA256: afba7876ab0403cd305044711a034948b9a36ae5e6f3e85fcc6c50f30dbcd187`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`).
+  - **Clean-Room Sıfır Blueprint-Only Proje Testi (`v1.0.0-rc4`):** C++ derlemesi olmadan `-run=OmbolixAudit -Profile=Mobile_VR` -> **`ExitCode=0`**, `Success - 0 error(s), 0 warning(s)`, `Mobile_VR.json` yüklendi, `6` çıktı dosyası üretildi ve geçici test klasörü silindi.
 - **Headless UE5 Testleri:** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`52` test: `48` succeeded + `4` warnings, **`0 Failed`**; eklentinin **`28/28`** `Ombolix.*` testi tam `Success`).
 - **Canlı CI/CD Profil Karşılaştırması:** Default (`Indie_Strict`): **`82/100`** (`16` bulgu) vs `-Profile=Mobile_VR`: **`5/100`** (`31` bulgu: `1` Kritik, `30` Uyarı).
 
@@ -35,8 +35,10 @@
   - Doğrulama: `Build.bat` (`BUILD_EXIT_CODE=0`, `6.58s`, `0` hata/uyarı) + `UnrealEditor-Cmd.exe` (`TEST_EXIT_CODE=0`, `28/28` `Ombolix.*` `Success`, `0 Failed`, port 8000 `uvicorn` artığı `0`).
 - **MegaGrants Başvuru Paketi Güncellemesi:** `docs/MEGAGRANTS_APPLICATION_PACK.md` içine gerçek GitHub repo/release URL'leri (`https://github.com/seymabb/Ombolix`, `.../releases/tag/v1.0.0-rc3`), *"Why Not Built-In UE5 Tools?"* karşılaştırma tablosu (`Unreal Insights`, `Size Map`, `Data Validation` vs Ombolix) ve *"Explicit v1.0 Non-Goals & v2.0 Roadmap"* (Blender `bpy` LOD/Decimate/Collision köprüsü) eklendi; `4c3c422` UI commit'i ile birlikte `origin/main`'e push edildi.
 
+- **Release `v1.0.0-rc4` (3 Sekmeli UI + Sertleştirilmiş Win64 Paketi):** `CHANGELOG.md` ve `docs/MEGAGRANTS_APPLICATION_PACK.md` (`v1.0.0-rc4` linki) güncellendi; `RunUAT.bat BuildPlugin` (`ExitCode=0`), `build_release.ps1 -Version v1.0.0-rc4` (`18,474,410 B`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`), Clean-Room Blueprint-only testi (`ExitCode=0`, `0` hata/uyarı, `6` rapor) ve `pytest` (`26/26`) doğrulandı.
+
 ---
 
 ## 3. Sıradaki Tek Adım (Onay Bekliyor)
 
-- İstersen yeni 3 sekmeli UI binary'sini içerecek şekilde `RunUAT.bat BuildPlugin` + `scripts/build_release.ps1` ile dağıtım `.zip` paketini güncelleyebilir veya Unreal Editor'de yeni 3 sekmeli paneli açıp görsel doğrulama & demo çekimine geçebilirsin.
+- **`Ombolix v1.0.0-rc4`** GitHub'da yayınlandı. MegaGrants başvurusu öncesi kalan son insan adımları: Unreal Editor'de yeni 3 sekmeli `SOmbolixPanel`'in canlı görsel doğrulaması, Lyra/GPU canlı benchmark ölçümü (`[PENDING: LIVE_GPU_OR_LYRA_BENCHMARK]`) ve `docs/DEMO_VIDEO_SCRIPT.md` ile 3 dakikalık demo video kaydı (`[PENDING: DEMO_VIDEO_URL]`).

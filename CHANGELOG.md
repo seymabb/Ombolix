@@ -4,6 +4,21 @@ All notable changes to **Ombolix (UE 5.8 Engineering, Performance Auditing & Und
 
 ---
 
+## [v1.0.0-rc4] — 2026-12-26
+### Changed
+- **3-Tab Slate Workspace Overhaul (`SOmbolixPanel.h/.cpp`):** Replaced the single crowded top bar with a clean `SWidgetSwitcher` 3-tab layout separating **100% offline C++ tooling** from optional AI features:
+  - **Tab 1 — `1. Denetim (Offline)`:** Platform profile selector (`Indie_Strict`, `PC_AAA`, `Mobile_VR`), prominent `Projeyi Tara (Offline Audit)` button, color-coded Health Score (`XX / 100`) + Critical/Warning/Info counters, clickable findings list (`Content Browser` focus + inline texture `Optimize Et (Ctrl+Z)`), and one-click `Rapor Disa Aktar (HTML / MD / SARIF)` exporting paths directly to the status bar.
+  - **Tab 2 — `2. Onarim & Olcum (Offline)`:** Four single-`FScopedTransaction` (`Ctrl+Z` undoable) solver buttons (`BatchFixTextureMipmaps`, `OptimizeOverlappingMovableLights`, `FixComplexCollisionToDefault`, `DisableUnnecessaryStaticMeshTicks`) reporting exact fixed counts, plus `Anlik FPS / Darbogaz Olc` (`FOmbolixRuntimeProfiler`).
+  - **Tab 3 — `3. AI & Vision`:** Live Backend status indicator, one-click `Backend Baslat / Yeniden Baslat`, `GET /api/v1/budget` daily spend display, explicit offline banner when backend is stopped, chat, Viewport Vision, and `<OMBOLIX_ACTION>` Apply/Reject card.
+
+### Fixed
+- **Backend Discovery & Clean Process Teardown (`OmbolixBackendManager.h/.cpp`, `Ombolix.cpp`):** Added `std::filesystem::weakly_canonical` resolution so NTFS junction/symlink plugin installs locate sibling `OmbolixBackend`, automatic local `.venv` Python detection, explicit `LastErrorMessage` surfaced in the UI, and `FCoreDelegates::OnPreExit` + `ShutdownModule()` cleanup calling `TerminateProc(..., true)`.
+
+### Documentation
+- **`docs/MEGAGRANTS_APPLICATION_PACK.md`:** Finalized live GitHub repository & `v1.0.0-rc4` release URLs, added *"Why Not Built-In UE5 Tools?"* comparison table (`Unreal Insights`, `Size Map`, `Data Validation` vs Ombolix), and added *"Explicit v1.0 Non-Goals & v2.0 Roadmap"* (Blender `bpy` LOD/Decimate/Collision bridge).
+
+---
+
 ## [v1.0.0-rc3] — 2026-12-26
 ### Fixed
 - **Clean-Room Packaging (`Ombolix/Config/FilterPlugin.ini` + `scripts/build_release.ps1`):** Added `/Config/OmbolixRules.default.json` and `/Config/Profiles/...` to `FilterPlugin.ini` so `RunUAT.bat BuildPlugin` natively bundles all JSON rule profiles, and added an automated release integrity gate verifying DLL + all 4 config JSONs before zipping. Verified via zero-compile clean-room Blueprint-only UE 5.8 project install (`ExitCode=0`, `0` profile warnings).

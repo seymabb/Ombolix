@@ -6,7 +6,7 @@
 - **Target Version:** Unreal Engine 5.8.4 (C++20 Editor Plugin + Optional Local FastAPI Router)
 - **Funding Requested:** `$20,000 USD`
 - **Repository URL:** https://github.com/seymabb/Ombolix
-- **Release Tag URL:** https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc3
+- **Release Tag URL:** https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc4
 - **3-Minute Demo Video URL:** `[PENDING: DEMO_VIDEO_URL]`
 
 ---
@@ -90,8 +90,8 @@ Every metric below is directly reproducible from this repository on **Unreal Eng
 
 ## 7. Pre-Submission Checklist (Human Action Required Before Submitting)
 
-- [x] **Push GitHub Repository & Tag:** `main` and `v1.0.0-rc3` published at https://github.com/seymabb/Ombolix and https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc3.
-- [ ] **Attach Precompiled Release ZIP on GitHub Releases:** Upload `Ombolix_v1.0.0-rc3_UE5.8_Win64.zip` + `.sha256` to the `v1.0.0-rc3` release page and confirm green GitHub Actions CI (`26/26` pytest + JSON/secret hygiene).
+- [x] **Push GitHub Repository & Tag:** `main` and `v1.0.0-rc4` published at https://github.com/seymabb/Ombolix and https://github.com/seymabb/Ombolix/releases/tag/v1.0.0-rc4.
+- [ ] **Verify Precompiled Release ZIP & Green CI:** Confirm `Ombolix_v1.0.0-rc4_UE5.8_Win64.zip` + `.sha256` are attached to the `v1.0.0-rc4` release page and GitHub Actions CI (`26/26` pytest + JSON/secret hygiene) is green.
 - [ ] **Heavy-Scene Live GPU Benchmark (`[PENDING: LIVE_GPU_OR_LYRA_BENCHMARK]`):** Open Lyra Starter Game (or a dense UE 5.8 GPU project), capture live `stat unit` FPS/GPU ms + VRAM pool before and after applying Ombolix fixes, and replace the `[PENDING]` tag above with measured numbers.
 - [ ] **Record 3-Minute Demo Video (`[PENDING: DEMO_VIDEO_URL]`):** Follow `docs/DEMO_VIDEO_SCRIPT.md` (`1920x1080 @ 60fps`), upload unlisted to YouTube/Vimeo, and paste the link above.
 - [ ] **Visual Interactive Editor Check:** Confirm live 3-tab `SOmbolixPanel` layout, `FViewport::ReadPixels` Vision capture, and `Ctrl+Z` Slate workflow on a GPU-enabled Unreal Editor session.
