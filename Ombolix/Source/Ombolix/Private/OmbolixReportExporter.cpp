@@ -2,11 +2,14 @@
 #include "Ombolix.h"
 #include "OmbolixBenchmarkTracker.h"
 #include "OmbolixRuntimeProfiler.h"
+#include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 namespace
 {
@@ -17,6 +20,7 @@ namespace
 		Out.ReplaceInline(TEXT("<"), TEXT("&lt;"));
 		Out.ReplaceInline(TEXT(">"), TEXT("&gt;"));
 		Out.ReplaceInline(TEXT("\""), TEXT("&quot;"));
+		Out.ReplaceInline(TEXT("'"), TEXT("&apos;"));
 		return Out;
 	}
 
@@ -186,4 +190,146 @@ FOmbolixReportExportResult FOmbolixReportExporter::ExportAuditReport(
 	Res.Message = FString::Printf(TEXT("Rapor disa aktarildi:\n- MD: %s\n- HTML: %s"), *MdPath, *HtmlPath);
 	UE_LOG(LogOmbolix, Log, TEXT("Exported Ombolix audit report: MD='%s', HTML='%s'"), *MdPath, *HtmlPath);
 	return Res;
+}
+
+bool FOmbolixReportExporter::ExportSarif(const TArray<FOmbolixAuditFinding>& Findings, const FString& OutputPath)
+{
+	if (OutputPath.TrimStartAndEnd().IsEmpty())
+	{
+		return false;
+	}
+
+	const FString Dir = FPaths::GetPath(OutputPath);
+	if (!Dir.IsEmpty())
+	{
+		IFileManager::Get().MakeDirectory(*Dir, true);
+	}
+
+	TArray<TSharedPtr<FJsonValue>> ResultsArray;
+	for (const FOmbolixAuditFinding& F : Findings)
+	{
+		TSharedRef<FJsonObject> ResObj = MakeShared<FJsonObject>();
+		FString RuleSuffix = F.Category.TrimStartAndEnd();
+		RuleSuffix.ReplaceInline(TEXT(" "), TEXT("_"));
+		if (RuleSuffix.IsEmpty()) { RuleSuffix = TEXT("General"); }
+		ResObj->SetStringField(TEXT("ruleId"), FString::Printf(TEXT("OMBOLIX/%s"), *RuleSuffix));
+
+		FString Level = TEXT("note");
+		if (F.Severity == EOmbolixAuditSeverity::Critical) { Level = TEXT("error"); }
+		else if (F.Severity == EOmbolixAuditSeverity::Warning) { Level = TEXT("warning"); }
+		ResObj->SetStringField(TEXT("level"), Level);
+
+		TSharedRef<FJsonObject> MsgObj = MakeShared<FJsonObject>();
+		const FString FullMsg = F.RecommendedFix.IsEmpty()
+			? F.Summary
+			: FString::Printf(TEXT("%s | Fix: %s"), *F.Summary, *F.RecommendedFix);
+		MsgObj->SetStringField(TEXT("text"), FullMsg);
+		ResObj->SetObjectField(TEXT("message"), MsgObj);
+
+		TSharedRef<FJsonObject> ArtifactLoc = MakeShared<FJsonObject>();
+		ArtifactLoc->SetStringField(TEXT("uri"), F.AssetPath.IsEmpty() ? TEXT("/Game") : F.AssetPath);
+		TSharedRef<FJsonObject> PhysLoc = MakeShared<FJsonObject>();
+		PhysLoc->SetObjectField(TEXT("artifactLocation"), ArtifactLoc);
+		TSharedRef<FJsonObject> LocWrapper = MakeShared<FJsonObject>();
+		LocWrapper->SetObjectField(TEXT("physicalLocation"), PhysLoc);
+
+		TArray<TSharedPtr<FJsonValue>> Locations;
+		Locations.Add(MakeShared<FJsonValueObject>(LocWrapper));
+		ResObj->SetArrayField(TEXT("locations"), Locations);
+
+		ResultsArray.Add(MakeShared<FJsonValueObject>(ResObj));
+	}
+
+	TSharedRef<FJsonObject> DriverObj = MakeShared<FJsonObject>();
+	DriverObj->SetStringField(TEXT("name"), TEXT("Ombolix UE 5.8 Auditor"));
+	DriverObj->SetStringField(TEXT("version"), TEXT("1.0.0-rc1"));
+	DriverObj->SetStringField(TEXT("informationUri"), TEXT("https://github.com/ombolix/ombolix"));
+
+	TSharedRef<FJsonObject> ToolObj = MakeShared<FJsonObject>();
+	ToolObj->SetObjectField(TEXT("driver"), DriverObj);
+
+	TSharedRef<FJsonObject> RunObj = MakeShared<FJsonObject>();
+	RunObj->SetObjectField(TEXT("tool"), ToolObj);
+	RunObj->SetArrayField(TEXT("results"), ResultsArray);
+
+	TArray<TSharedPtr<FJsonValue>> RunsArray;
+	RunsArray.Add(MakeShared<FJsonValueObject>(RunObj));
+
+	TSharedRef<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	RootObj->SetStringField(TEXT("$schema"), TEXT("https://json.schemastore.org/sarif-2.1.0.json"));
+	RootObj->SetStringField(TEXT("version"), TEXT("2.1.0"));
+	RootObj->SetArrayField(TEXT("runs"), RunsArray);
+
+	FString OutputJson;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputJson);
+	if (!FJsonSerializer::Serialize(RootObj, Writer))
+	{
+		return false;
+	}
+
+	return FFileHelper::SaveStringToFile(OutputJson, *OutputPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+bool FOmbolixReportExporter::ExportJUnitXml(const TArray<FOmbolixAuditFinding>& Findings, const FString& OutputPath)
+{
+	if (OutputPath.TrimStartAndEnd().IsEmpty())
+	{
+		return false;
+	}
+
+	const FString Dir = FPaths::GetPath(OutputPath);
+	if (!Dir.IsEmpty())
+	{
+		IFileManager::Get().MakeDirectory(*Dir, true);
+	}
+
+	int32 FailureCount = 0;
+	for (const FOmbolixAuditFinding& F : Findings)
+	{
+		if (F.Severity == EOmbolixAuditSeverity::Critical || F.Severity == EOmbolixAuditSeverity::Warning)
+		{
+			++FailureCount;
+		}
+	}
+
+	const int32 TestCount = FMath::Max(1, Findings.Num());
+	FString Xml;
+	Xml += TEXT("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+	Xml += FString::Printf(TEXT("<testsuite name=\"OmbolixAudit\" tests=\"%d\" failures=\"%d\" errors=\"0\">\n"),
+		TestCount, FailureCount);
+
+	if (Findings.Num() == 0)
+	{
+		Xml += TEXT("  <testcase classname=\"Ombolix.Audit\" name=\"ProjectAuditClean\"/>\n");
+	}
+	else
+	{
+		for (int32 i = 0; i < Findings.Num(); ++i)
+		{
+			const FOmbolixAuditFinding& F = Findings[i];
+			const FString ClassName = FString::Printf(TEXT("Ombolix.%s"),
+				*(F.Category.IsEmpty() ? FString(TEXT("General")) : F.Category));
+			const FString CaseName = F.AssetPath.IsEmpty()
+				? FString::Printf(TEXT("Finding_%d"), i + 1)
+				: F.AssetPath;
+
+			if (F.Severity == EOmbolixAuditSeverity::Critical || F.Severity == EOmbolixAuditSeverity::Warning)
+			{
+				const FString SevType = FOmbolixAssetAuditor::SeverityToString(F.Severity);
+				Xml += FString::Printf(TEXT("  <testcase classname=\"%s\" name=\"%s\">\n"),
+					*EscapeHtml(ClassName), *EscapeHtml(CaseName));
+				Xml += FString::Printf(TEXT("    <failure type=\"%s\" message=\"%s\">%s</failure>\n"),
+					*EscapeHtml(SevType), *EscapeHtml(F.Summary), *EscapeHtml(F.RecommendedFix));
+				Xml += TEXT("  </testcase>\n");
+			}
+			else
+			{
+				Xml += FString::Printf(TEXT("  <testcase classname=\"%s\" name=\"%s\"/>\n"),
+					*EscapeHtml(ClassName), *EscapeHtml(CaseName));
+			}
+		}
+	}
+
+	Xml += TEXT("</testsuite>\n");
+	return FFileHelper::SaveStringToFile(Xml, *OutputPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }

@@ -20,4 +20,10 @@ public:
 		const FString& FilePrefix = TEXT("OmbolixAudit"),
 		const FString& OutputDirOverride = FString()
 	);
+
+	/** Exports audit findings as a valid SARIF 2.1.0 JSON report (GitHub Code Scanning compatible). */
+	static bool ExportSarif(const TArray<FOmbolixAuditFinding>& Findings, const FString& OutputPath);
+
+	/** Exports audit findings as a valid JUnit XML report (Jenkins / GitLab / GitHub Actions compatible). */
+	static bool ExportJUnitXml(const TArray<FOmbolixAuditFinding>& Findings, const FString& OutputPath);
 };

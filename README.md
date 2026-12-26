@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.8.4-0E1128.svg)](#verified-engineering-evidence)
-[![UE5 Tests](https://img.shields.io/badge/UE5%20Tests-22%2F22%20Ombolix.*-00E5FF.svg)](#verified-engineering-evidence)
+[![UE5 Tests](https://img.shields.io/badge/UE5%20Tests-25%2F25%20Ombolix.*-00E5FF.svg)](#verified-engineering-evidence)
 [![Backend CI](https://img.shields.io/badge/Backend%20Tests-20%2F20%20pytest-22C55E.svg)](.github/workflows/ci.yml)
 
 **Ombolix is not another generic chatbot sidebar.** It is an open-source (MIT) **Unreal Engine 5.8 C++20 Editor plugin** paired with a zero-terminal, multi-provider **FastAPI router** that performs deep **VRAM/Texture, StaticMesh LOD, Material shader, Level Lighting/Tick, Transitive Reference Memory Graph, and Blueprint `UEdGraph` performance audits** — plus **multimodal Viewport Vision**, **0–100 Health Score benchmarking**, **headless CI/CD Commandlet reporting**, and **human-approved, single-`Ctrl+Z` (`FScopedTransaction`) scene & asset optimizations** directly inside the Editor.
@@ -30,10 +30,13 @@
 - **Undo-Safe Autonomous Scene Actions (`FOmbolixActionExecutor`)**
   - Strict GameThread enforcement, JSON schema & bounds validation (`duplicate_selected_actors` capped at `1..20`), and mandatory `FScopedTransaction` + `Modify()` across 8 actions: `get_scene_summary`, `spawn_actor`, `transform_selected_actors`, `set_light_properties`, `rename_selected_actors`, `duplicate_selected_actors`, `organize_scene_outliner`, and `fix_overlapping_lights`.
   - **Human-in-the-loop by design:** AI-proposed actions appear as an explicit **Apply (`Ctrl+Z` Undoable) / Reject** card in `SOmbolixPanel`. Nothing mutates the scene without explicit user approval.
-- **Health Score Benchmark & Headless Studio CI/CD Commandlet (`UOmbolixAuditCommandlet`)**
+- **Configurable Studio Rules Engine (`FOmbolixRulesConfig`) & Physics/Audio/Packaging Auditor (`FOmbolixPackagingAuditor`)**
+  - Studio-customizable thresholds via `OmbolixRules.json` (template at `Ombolix/Config/OmbolixRules.default.json`) or `-RulesFile=<path>` in CI, with field-level safe fallback on missing/malformed JSON.
+  - Detects high-poly `CTF_UseComplexAsSimple` Chaos Physics bottlenecks (`Critical`, with single-`FScopedTransaction` `FixComplexCollisionToDefault`), unfixed `UObjectRedirector` leftovers (`Warning`), and large non-streaming `USoundWave` RAM hogs (`Warning`).
+- **Health Score Benchmark & Industry-Standard CI/CD Commandlet (`UOmbolixAuditCommandlet`)**
   - `FOmbolixBenchmarkTracker` computes a calibrated **0–100 Project Health Score** (with a `35`-point max penalty cap per category) and compares against `baseline.json` for Before/After Delta tables in `.md` and `.html` reports.
-  - Run nightly studio CI audits without opening the Editor:
-    `UnrealEditor-Cmd.exe "<Project>.uproject" -run=OmbolixAudit -OutputDir="<Dir>" [-FailOnCritical]`
+  - Emits **SARIF 2.1.0** (`ombolix_ci_report.sarif`, GitHub Code Scanning ready) and **JUnit XML** (`ombolix_ci_report.junit.xml`, Jenkins/GitLab/GitHub Actions ready) alongside `.json`, `.md`, and `.html`:
+    `UnrealEditor-Cmd.exe "<Project>.uproject" -run=OmbolixAudit -OutputDir="<Dir>" [-RulesFile="<Rules>.json"] [-FailOnCritical] [-MaxAllowedWarnings=N]`
 - **Zero-Terminal Local Backend & Multi-Provider Router**
   - `FOmbolixBackendManager` checks `/health` on Editor startup, silently launches hidden `uvicorn` if configured (`Project Settings -> Plugins -> Ombolix`), and cleanly terminates only its owned process on `ShutdownModule`.
   - **Plug-and-Play Multi-Provider Router + Daily API Budget Shield (`OmbolixBackend`):** Supports `Gemini` (active default + Vision), `Claude (Anthropic)`, `DeepSeek`, `OpenAI`, and local `Ollama` via `.env` keys; `BudgetGuard` (`OMBOLIX_DAILY_BUDGET_USD`, default `$2.00`, `GET /api/v1/budget`) automatically falls back to free `gemini`/`ollama` when daily spend is exceeded or a paid provider fails.
@@ -62,10 +65,10 @@ All checks below were executed directly on **Unreal Engine 5.8.4** (`MSVC 14.52.
 
 | Verification Gate | Command / Scope | Result |
 | :--- | :--- | :--- |
-| **Headless UE 5.8.4 Automation Suite** | `UnrealEditor-Cmd.exe ... -ExecCmds="Automation RunTests Ombolix;Quit" -NullRHI` | **`46` Tests (`22 / 22` `Ombolix.*` `Success`), `0` Failed** (`ExitCode=0`) |
-| **Live Headless CI/CD Commandlet** | `UnrealEditor-Cmd.exe ... -run=OmbolixAudit -OutputDir="..." -FailOnCritical` & `-MaxAllowedWarnings=0` | **`ExitCode=0`** (`82 / 100` calibrated score) & **`ExitCode=1`** verified on `-MaxAllowedWarnings=0` |
-| **Standalone Plugin Packaging (IWYU)** | `RunUAT.bat BuildPlugin -Plugin="...\Ombolix.uplugin" -TargetPlatforms=Win64 -Rocket` | **`BUILD SUCCESSFUL`** (`ExitCode=0`, `55s`, `0` plugin C++ warnings/errors) |
-| **Red-Team Positive Detection, Real Undo & Scale Proofs** | `TextureOptimizeAndUndo`, `MipmapFixAndUndo`, `OverlappingLightsFixAndUndo`, `BlueprintTickAntiPatternDetection`, `Profiler.BottleneckAndP95`, `ScalePerformance` (`1,000` findings) | **Real `GEditor->UndoTransaction` verified** on Textures/Mipmaps/Lights; `1,000`-finding scoring + JSON in **`0.163 ms`**; `GPU` P95=`25.00 ms` detected |
+| **Headless UE 5.8.4 Automation Suite** | `UnrealEditor-Cmd.exe ... -ExecCmds="Automation RunTests Ombolix;Quit" -NullRHI` | **`49` Tests (`25 / 25` `Ombolix.*` `Success`), `0` Failed** (`ExitCode=0`) |
+| **Live Headless CI/CD Commandlet** | `UnrealEditor-Cmd.exe ... -run=OmbolixAudit -OutputDir="..." -FailOnCritical` & `-MaxAllowedWarnings=0` | **`ExitCode=0`** (`82 / 100` calibrated score + **`10,055 B` SARIF 2.1.0** & **`3,379 B` JUnit XML**) & **`ExitCode=1`** verified on `-MaxAllowedWarnings=0` |
+| **Standalone Plugin Packaging (IWYU)** | `RunUAT.bat BuildPlugin -Plugin="...\Ombolix.uplugin" -TargetPlatforms=Win64 -Rocket` | **`BUILD SUCCESSFUL`** (`ExitCode=0`, `1m 3s`, `0` plugin C++ warnings/errors) |
+| **Red-Team Positive Detection, Real Undo & Scale Proofs** | `TextureOptimizeAndUndo`, `MipmapFixAndUndo`, `OverlappingLightsFixAndUndo`, `ComplexCollisionFixAndUndo`, `Rules.CustomOverrideAndFallback`, `Export.SarifAndJUnitValid`, `ScalePerformance` (`1,000` findings) | **Real `GEditor->UndoTransaction` verified** across Textures, Mipmaps, Lights & Chaos Physics Collisions; `1,000`-finding scoring + JSON in **`0.163 ms`** |
 | **Offline Backend & Budget Shield Suite** | `python -m pytest -v tests/` (includes multimodal Vision, 8 actions, `/api/v1/budget` & automatic free fallback) | **`20 / 20` Passed** (`0.49s`, `ExitCode=0`) |
 
 ---
@@ -107,7 +110,7 @@ OLLAMA_BASE_URL=
 - **Gerçek Denetimler:** `/Game` altındaki `UTexture2D` (VRAM/Mipmap), `UStaticMesh` (LOD/Nanite), `UMaterial` (shader ifade/overdraw) ve `UBlueprint` (`UEdGraph` `Event Tick` zinciri + Cast karmaşıklığı) analizlerini editörü dondurmadan (`FTSTicker`) yapar.
 - **Tek Tıkla Geri Alınabilir Müdahale:** Tüm sahne ve doku optimizasyonları `FScopedTransaction` + `Modify()` ile sarılıdır; yapay zekânın önerdiği aksiyonlar kullanıcı onayı olmadan asla uygulanmaz.
 - **Sıfır Terminal & Tak-Çalıştır Çoklu Model:** `FOmbolixBackendManager` arka ucu otomatik başlatır; `Gemini`, `Claude`, `DeepSeek`, `OpenAI` ve yerel `Ollama` `.env` anahtarı girildiği anda devreye girer.
-- **Doğrulanmış Kalite (`v0.9.0`):** `22/22` headless UE 5.8.4 `Ombolix.*` testi (`0 Failed`, gerçek `UndoTransaction` + `0.163 ms` 1.000-bulgu ölçek testi), canlı `-run=OmbolixAudit` CI/CD Commandlet (`82/100` kalibre skor, `ExitCode=0` / `-MaxAllowedWarnings=0` `ExitCode=1`), `20/20` `pytest` (API Bütçe Kalkanı + otomatik fallback dahil) ve `RunUAT.bat BuildPlugin` (`ExitCode=0`).
+- **Doğrulanmış Kalite (`v1.0.0-rc1`):** `25/25` headless UE 5.8.4 `Ombolix.*` testi (`0 Failed`, Texture/Mipmap/Light/Physics gerçek `UndoTransaction` + `0.163 ms` ölçek testi), canlı `-run=OmbolixAudit` CI/CD Commandlet (**SARIF 2.1.0** + **JUnit XML** + `82/100` kalibre skor), `20/20` `pytest` ve `RunUAT.bat BuildPlugin` (`ExitCode=0`).
 
 ---
 

@@ -1,5 +1,6 @@
 #include "OmbolixAssetAuditor.h"
 #include "Ombolix.h"
+#include "OmbolixRulesConfig.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -446,9 +447,12 @@ void FOmbolixAssetAuditor::AuditTextureObject(UTexture2D* Tex, TArray<FOmbolixAu
 	const FName PkgName = PackageNameOverride.IsNone() ? Tex->GetOutermost()->GetFName() : PackageNameOverride;
 	const FString AssetName = Tex->GetName();
 
-	if (EffMaxDim >= 2048)
+	const FOmbolixAuditRules& Rules = FOmbolixRulesConfig::GetActiveRules();
+	const int32 MaxTexDim = FMath::Max(256, Rules.MaxTextureDimension);
+
+	if (EffMaxDim >= MaxTexDim)
 	{
-		const int32 TargetMax = (EffMaxDim >= 4096) ? 2048 : 1024;
+		const int32 TargetMax = (EffMaxDim >= MaxTexDim * 2) ? MaxTexDim : FMath::Max(256, MaxTexDim / 2);
 		const float Ratio = static_cast<float>(TargetMax) / static_cast<float>(EffMaxDim);
 		const int32 NewX = FMath::Max(1, FMath::RoundToInt(EffX * Ratio));
 		const int32 NewY = FMath::Max(1, FMath::RoundToInt(EffY * Ratio));
@@ -456,7 +460,7 @@ void FOmbolixAssetAuditor::AuditTextureObject(UTexture2D* Tex, TArray<FOmbolixAu
 		const float SavingsMB = FMath::Max(0.0f, CurrentMB - NewMB);
 
 		FOmbolixAuditFinding F;
-		F.Severity = (EffMaxDim >= 4096) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
+		F.Severity = (EffMaxDim >= MaxTexDim * 2) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
 		F.Category = TEXT("Texture VRAM");
 		F.AssetPath = ObjPath;
 		F.PackageName = PkgName;
@@ -507,10 +511,11 @@ void FOmbolixAssetAuditor::AuditMaterialObject(UMaterial* Mat, TArray<FOmbolixAu
 	const FName PkgName = PackageNameOverride.IsNone() ? Mat->GetOutermost()->GetFName() : PackageNameOverride;
 	const FString AssetName = Mat->GetName();
 
-	if (ExprCount > 80 || TextureSampleCount >= 12)
+	const FOmbolixAuditRules& Rules = FOmbolixRulesConfig::GetActiveRules();
+	if (ExprCount > Rules.MaxMaterialInstructions || TextureSampleCount >= Rules.MaxMaterialTextureSamples)
 	{
 		FOmbolixAuditFinding F;
-		F.Severity = (ExprCount > 160 || TextureSampleCount >= 16) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
+		F.Severity = (ExprCount > Rules.MaxMaterialInstructions * 2 || TextureSampleCount >= Rules.MaxMaterialTextureSamples + 4) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
 		F.Category = TEXT("Material");
 		F.AssetPath = ObjPath;
 		F.PackageName = PkgName;

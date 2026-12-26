@@ -1,5 +1,6 @@
 #include "OmbolixReferenceGraph.h"
 #include "Ombolix.h"
+#include "OmbolixRulesConfig.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -235,12 +236,13 @@ TArray<FOmbolixAuditFinding> FOmbolixReferenceGraph::ConvertToAuditFindings(cons
 			continue;
 		}
 
+		const FOmbolixAuditRules& Rules = FOmbolixRulesConfig::GetActiveRules();
 		FOmbolixAuditFinding F;
-		if (Rep.EstimatedTotalWeightMB >= 250.0f || Rep.TransitiveHardRefCount >= 150)
+		if (Rep.EstimatedTotalWeightMB >= Rules.RefChainCriticalMB || Rep.TransitiveHardRefCount >= 150)
 		{
 			F.Severity = EOmbolixAuditSeverity::Critical;
 		}
-		else if (Rep.EstimatedTotalWeightMB >= 100.0f || Rep.TransitiveHardRefCount >= 80)
+		else if (Rep.EstimatedTotalWeightMB >= Rules.RefChainWarningMB || Rep.TransitiveHardRefCount >= 80)
 		{
 			F.Severity = EOmbolixAuditSeverity::Warning;
 		}

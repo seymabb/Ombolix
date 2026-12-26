@@ -1,5 +1,6 @@
 #include "OmbolixLevelAuditor.h"
 #include "Ombolix.h"
+#include "OmbolixRulesConfig.h"
 #include "Components/LocalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -96,6 +97,9 @@ TArray<FOmbolixAuditFinding> FOmbolixLevelAuditor::AuditWorld(UWorld* InWorld)
 		}
 	}
 
+	const FOmbolixAuditRules& Rules = FOmbolixRulesConfig::GetActiveRules();
+	const int32 OverlapThreshold = FMath::Max(1, Rules.MaxAllowedOverlappingLights + 1);
+
 	// Evaluate VSM / shadow overlap among Movable shadow-casting Point/Spot lights
 	for (int32 i = 0; i < ShadowLights.Num(); ++i)
 	{
@@ -113,10 +117,10 @@ TArray<FOmbolixAuditFinding> FOmbolixLevelAuditor::AuditWorld(UWorld* InWorld)
 			}
 		}
 
-		if (OverlapCount >= 3)
+		if (OverlapCount >= OverlapThreshold)
 		{
 			FOmbolixAuditFinding F;
-			F.Severity = (OverlapCount >= 4) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
+			F.Severity = (OverlapCount >= OverlapThreshold + 1) ? EOmbolixAuditSeverity::Critical : EOmbolixAuditSeverity::Warning;
 			F.Category = TEXT("Lighting");
 			F.AssetPath = ShadowLights[i].PathName;
 			F.Summary = FString::Printf(

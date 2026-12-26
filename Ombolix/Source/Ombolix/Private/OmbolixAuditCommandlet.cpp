@@ -3,8 +3,10 @@
 #include "OmbolixAssetAuditor.h"
 #include "OmbolixBenchmarkTracker.h"
 #include "OmbolixBlueprintAnalyzer.h"
+#include "OmbolixPackagingAuditor.h"
 #include "OmbolixReferenceGraph.h"
 #include "OmbolixReportExporter.h"
+#include "OmbolixRulesConfig.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Dom/JsonObject.h"
@@ -44,6 +46,10 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	int32 MaxAllowedWarnings = -1;
 	FParse::Value(*Params, TEXT("MaxAllowedWarnings="), MaxAllowedWarnings);
 
+	FString RulesFile;
+	FParse::Value(*Params, TEXT("RulesFile="), RulesFile);
+	FOmbolixRulesConfig::SetActiveRules(FOmbolixRulesConfig::LoadRules(RulesFile));
+
 	if (!IFileManager::Get().MakeDirectory(*OutputDir, true))
 	{
 		UE_LOG(LogOmbolix, Error, TEXT("OmbolixAuditCommandlet: OutputDir olusturulamadi: %s"), *OutputDir);
@@ -65,6 +71,10 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	const TArray<FOmbolixAuditFinding> BpFindings = FOmbolixBlueprintAnalyzer::ScanProjectBlueprints(200);
 	Combined.Append(BpFindings);
 
+	// 2b. Physics, Audio & Packaging Auditor
+	const TArray<FOmbolixAuditFinding> PackagingFindings = FOmbolixPackagingAuditor::ScanProjectPackaging(250);
+	Combined.Append(PackagingFindings);
+
 	// 3. Deep Transitive Reference Memory Graph
 	const TArray<FOmbolixRefChainReport> HeavyChains = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10, 400);
 	Combined.Append(FOmbolixReferenceGraph::ConvertToAuditFindings(HeavyChains));
@@ -82,8 +92,12 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	const FString BaselinePath = FPaths::Combine(OutputDir, TEXT("baseline.json"));
 	const FOmbolixBenchmarkDelta Delta = FOmbolixBenchmarkTracker::EvaluateAgainstBaseline(Combined, true, BaselinePath);
 
-	// 5. Export .md and .html reports
+	// 5. Export .md, .html, .sarif, and .junit.xml reports
 	const FOmbolixReportExportResult ExportRes = FOmbolixReportExporter::ExportAuditReport(Combined, TEXT("OmbolixCI"), OutputDir);
+	const FString SarifPath = FPaths::Combine(OutputDir, TEXT("ombolix_ci_report.sarif"));
+	const FString JUnitPath = FPaths::Combine(OutputDir, TEXT("ombolix_ci_report.junit.xml"));
+	const bool bSavedSarif = FOmbolixReportExporter::ExportSarif(Combined, SarifPath);
+	const bool bSavedJUnit = FOmbolixReportExporter::ExportJUnitXml(Combined, JUnitPath);
 
 	// 6. Write ombolix_ci_report.json
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
@@ -99,6 +113,8 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	Root->SetNumberField(TEXT("score_delta"), Delta.ScoreDelta);
 	Root->SetStringField(TEXT("markdown_report"), ExportRes.MarkdownPath);
 	Root->SetStringField(TEXT("html_report"), ExportRes.HtmlPath);
+	Root->SetStringField(TEXT("sarif_report"), SarifPath);
+	Root->SetStringField(TEXT("junit_report"), JUnitPath);
 
 	TArray<TSharedPtr<FJsonValue>> FindingsArray;
 	for (const FOmbolixAuditFinding& F : Combined)
@@ -120,10 +136,10 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 
 	const FString JsonPath = FPaths::Combine(OutputDir, TEXT("ombolix_ci_report.json"));
 	const bool bSavedJson = FFileHelper::SaveStringToFile(JsonOutput, *JsonPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-	if (!bSavedJson || !ExportRes.bSuccess)
+	if (!bSavedJson || !ExportRes.bSuccess || !bSavedSarif || !bSavedJUnit)
 	{
-		UE_LOG(LogOmbolix, Error, TEXT("OMBOLIX_CI_ERROR: Rapor dosyalari yazilamadi (JSON=%d, MD/HTML=%d)."),
-			bSavedJson ? 1 : 0, ExportRes.bSuccess ? 1 : 0);
+		UE_LOG(LogOmbolix, Error, TEXT("OMBOLIX_CI_ERROR: Rapor dosyalari yazilamadi (JSON=%d, MD/HTML=%d, SARIF=%d, JUNIT=%d)."),
+			bSavedJson ? 1 : 0, ExportRes.bSuccess ? 1 : 0, bSavedSarif ? 1 : 0, bSavedJUnit ? 1 : 0);
 		return 1;
 	}
 
@@ -131,8 +147,8 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 		TEXT("OMBOLIX_CI_SUMMARY: HealthScore=%d/100 Total=%d Critical=%d Warning=%d Info=%d SavingsMB=%.2f"),
 		Delta.Current.HealthScore, Delta.Current.TotalFindings, Delta.Current.CriticalCount,
 		Delta.Current.WarningCount, Delta.Current.InfoCount, Delta.Current.EstimatedPotentialSavingsMB);
-	UE_LOG(LogOmbolix, Display, TEXT("OMBOLIX_CI_FILES: JSON=%s | MD=%s | HTML=%s"),
-		*JsonPath, *ExportRes.MarkdownPath, *ExportRes.HtmlPath);
+	UE_LOG(LogOmbolix, Display, TEXT("OMBOLIX_CI_FILES: JSON=%s | MD=%s | HTML=%s | SARIF=%s | JUNIT=%s"),
+		*JsonPath, *ExportRes.MarkdownPath, *ExportRes.HtmlPath, *SarifPath, *JUnitPath);
 
 	if (bFailOnCritical && Delta.Current.CriticalCount > 0)
 	{

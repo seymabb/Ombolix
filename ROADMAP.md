@@ -157,5 +157,19 @@
   - Sağlayıcı bazlı maliyet tahmini + günlük limit (`OMBOLIX_DAILY_BUDGET_USD`, varsayılan `2.0`) + `.gitignore` korumalı yerel JSON defter.
   - Bütçe aşımı veya ücretli sağlayıcı hatasında otomatik `gemini`/`ollama` fallback (`fallback_used`, `fallback_reason`) + `GET /api/v1/budget` + `pytest`.
 
-## Faz 9.4 — Stüdyo Ölçeği Stres Testleri + `BuildPlugin` + `v0.9.0` Mühürleme
+## Faz 9.4 — Stüdyo Ölçeği Stres Testleri + `BuildPlugin` + `v0.9.0` Mühürleme (Tamamlandı)
 - **Adım 9.4.1 (`OmbolixAutomationTests.cpp`):** `Profiler.BottleneckAndP95`, `Stress.MipmapFixAndUndo`, `Stress.OverlappingLightsFixAndUndo`, `Stress.ScalePerformance` (`1.000` bulgu `< 100 ms`) -> `Build.bat`, `pytest`, headless UE5 testleri, `RunUAT.bat BuildPlugin`, `README.md`/`MEGAGRANTS_PITCH.md`/`STATE.md` + `v0.9.0` commit.
+
+---
+
+## Faz 10.1 — Özelleştirilebilir Stüdyo Kural Motoru (`OmbolixRulesConfig`) (Aktif Faz)
+- **Adım 10.1.1 (`OmbolixRulesConfig.h/.cpp` + `Config/OmbolixRules.default.json`):** `FOmbolixAuditRules` + `LoadRules` (eksik/bozuk JSON'da güvenli alan bazlı varsayılan) + `OmbolixAssetAuditor`, `OmbolixLevelAuditor`, `OmbolixReferenceGraph` ve `UOmbolixAuditCommandlet` (`-RulesFile=<path>`) entegrasyonu.
+
+## Faz 10.2 — Fizik, Ses & Paketleme Denetçisi (`OmbolixPackagingAuditor`)
+- **Adım 10.2.1 (`OmbolixPackagingAuditor.h/.cpp`):** Chaos Physics (`CTF_UseComplexAsSimple` yüksek üçgenli mesh -> `Critical`), `UObjectRedirector` kalıntıları (`Warning`), streaming kapalı büyük `USoundWave` (`Warning`) + tek `FScopedTransaction` içinde `FixComplexCollisionToDefault`.
+
+## Faz 10.3 — Endüstri Standardı CI Çıktıları (`SARIF 2.1` + `JUnit XML`)
+- **Adım 10.3.1 (`OmbolixReportExporter` + `OmbolixAuditCommandlet`):** `ExportSarif` (SARIF 2.1.0) + `ExportJUnitXml` (XML kaçışlı `<testsuite>`/`<testcase>`/`<failure>`) -> Commandlet her koşumda `ombolix_ci_report.sarif` ve `ombolix_ci_report.junit.xml` üretir.
+
+## Faz 10.4 — Headless Stres Testleri + Canlı Commandlet SARIF/JUnit + `BuildPlugin` + `v1.0.0-rc1`
+- **Adım 10.4.1 (`OmbolixAutomationTests.cpp`):** `Rules.CustomOverrideAndFallback`, `Stress.ComplexCollisionFixAndUndo`, `Export.SarifAndJUnitValid` -> `Build.bat`, `pytest`, headless `25/25` `Ombolix.*` testi, canlı `-run=OmbolixAudit` SARIF/JUnit kanıtı, `RunUAT.bat BuildPlugin` + `v1.0.0-rc1` commit.

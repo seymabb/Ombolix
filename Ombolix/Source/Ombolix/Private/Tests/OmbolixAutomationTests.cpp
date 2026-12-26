@@ -4,11 +4,14 @@
 #include "OmbolixBenchmarkTracker.h"
 #include "OmbolixBlueprintAnalyzer.h"
 #include "OmbolixLevelAuditor.h"
+#include "OmbolixPackagingAuditor.h"
 #include "OmbolixReferenceGraph.h"
 #include "OmbolixReportExporter.h"
+#include "OmbolixRulesConfig.h"
 #include "OmbolixRuntimeProfiler.h"
 #include "OmbolixSettings.h"
 #include "OmbolixViewportCapture.h"
+#include "Dom/JsonObject.h"
 #include "Editor.h"
 #include "Components/PointLightComponent.h"
 #include "EdGraph/EdGraph.h"
@@ -26,6 +29,11 @@
 #include "K2Node_Event.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/Material.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1004,6 +1012,151 @@ bool FOmbolixStressScalePerformanceTest::RunTest(const FString& Parameters)
 		TEXT("OMBOLIX_STRESS_SCALE_1000: ElapsedMs=%.3f Score=%d/100 JsonLen=%d"),
 		ElapsedMs, Snap.HealthScore, SummaryJson.Len()));
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixRulesCustomOverrideAndFallbackTest,
+	"Ombolix.Rules.CustomOverrideAndFallback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixRulesCustomOverrideAndFallbackTest::RunTest(const FString& Parameters)
+{
+	const FString TempDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("OmbolixReports"));
+	IFileManager::Get().MakeDirectory(*TempDir, true);
+
+	const FString CustomPath = FPaths::Combine(TempDir, TEXT("test_custom_rules.json"));
+	const FString BadPath = FPaths::Combine(TempDir, TEXT("test_corrupt_rules.json"));
+
+	FFileHelper::SaveStringToFile(
+		TEXT("{\"max_texture_dimension\": 1024, \"high_poly_complex_collision_tris\": 2500}"),
+		*CustomPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	FFileHelper::SaveStringToFile(
+		TEXT("{not-valid-json"),
+		*BadPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+
+	const FOmbolixAuditRules CustomRules = FOmbolixRulesConfig::LoadRules(CustomPath);
+	TestEqual(TEXT("Custom max_texture_dimension must override to 1024"), CustomRules.MaxTextureDimension, 1024);
+	TestEqual(TEXT("Custom high_poly_complex_collision_tris must override to 2500"), CustomRules.HighPolyComplexCollisionTris, 2500);
+	TestEqual(TEXT("Unspecified field must retain default 80"), CustomRules.MaxMaterialInstructions, 80);
+
+	const FOmbolixAuditRules FallbackRules = FOmbolixRulesConfig::LoadRules(BadPath);
+	TestEqual(TEXT("Malformed JSON must fall back to default MaxTextureDimension 2048"), FallbackRules.MaxTextureDimension, 2048);
+	TestEqual(TEXT("Malformed JSON must fall back to default HighPolyComplexCollisionTris 5000"), FallbackRules.HighPolyComplexCollisionTris, 5000);
+
+	IFileManager::Get().Delete(*CustomPath, false, true, true);
+	IFileManager::Get().Delete(*BadPath, false, true, true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixStressComplexCollisionFixAndUndoTest,
+	"Ombolix.Stress.ComplexCollisionFixAndUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixStressComplexCollisionFixAndUndoTest::RunTest(const FString& Parameters)
+{
+	UBodySetup* BodySetup = NewObject<UBodySetup>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+	TestNotNull(TEXT("Transient transactional UBodySetup must be created"), BodySetup);
+	if (!BodySetup)
+	{
+		return false;
+	}
+
+	BodySetup->CollisionTraceFlag = ECollisionTraceFlag::CTF_UseComplexAsSimple;
+
+	TArray<FOmbolixAuditFinding> Findings;
+	FOmbolixPackagingAuditor::AuditBodySetupCollision(
+		BodySetup,
+		12000,
+		TEXT("SM_HighPolyStatue"),
+		TEXT("/Game/Test/SM_HighPolyStatue.SM_HighPolyStatue"),
+		FName(TEXT("/Game/Test/SM_HighPolyStatue")),
+		Findings);
+
+	const bool bCaughtCrit = (Findings.Num() == 1 &&
+		Findings[0].Category.Equals(TEXT("Physics")) &&
+		Findings[0].Severity == EOmbolixAuditSeverity::Critical);
+	TestTrue(TEXT("PackagingAuditor must catch high-poly CTF_UseComplexAsSimple as Critical Physics"), bCaughtCrit);
+
+	const int32 FixedCount = FOmbolixPackagingAuditor::FixComplexCollisionToDefault({ BodySetup });
+	TestEqual(TEXT("FixComplexCollisionToDefault must fix 1 BodySetup"), FixedCount, 1);
+	TestEqual(TEXT("CollisionTraceFlag must become CTF_UseDefault"),
+		BodySetup->CollisionTraceFlag.GetValue(), ECollisionTraceFlag::CTF_UseDefault);
+
+	const bool bHasTrans = (GEditor != nullptr && GEditor->Trans != nullptr);
+	bool bUndoOk = false;
+	if (bHasTrans)
+	{
+		bUndoOk = GEditor->UndoTransaction(false);
+		TestTrue(TEXT("UndoTransaction must succeed for FixComplexCollisionToDefault"), bUndoOk);
+		TestEqual(TEXT("CollisionTraceFlag must revert to CTF_UseComplexAsSimple after Undo"),
+			BodySetup->CollisionTraceFlag.GetValue(), ECollisionTraceFlag::CTF_UseComplexAsSimple);
+	}
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_STRESS_COLLISION_UNDO: CaughtCrit=%d Fixed=%d HasTrans=%d UndoOk=%d RevertedToComplex=%d"),
+		bCaughtCrit ? 1 : 0, FixedCount, bHasTrans ? 1 : 0, bUndoOk ? 1 : 0,
+		(BodySetup->CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple) ? 1 : 0));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixExportSarifAndJUnitValidTest,
+	"Ombolix.Export.SarifAndJUnitValid",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixExportSarifAndJUnitValidTest::RunTest(const FString& Parameters)
+{
+	TArray<FOmbolixAuditFinding> SampleFindings;
+	{
+		FOmbolixAuditFinding Crit;
+		Crit.Severity = EOmbolixAuditSeverity::Critical;
+		Crit.Category = TEXT("Physics");
+		Crit.AssetPath = TEXT("/Game/Test/SM_Boss.SM_Boss");
+		Crit.Summary = TEXT("High poly <12000> & complex collision \"active\"");
+		Crit.RecommendedFix = TEXT("Use CTF_UseDefault");
+		SampleFindings.Add(Crit);
+	}
+	{
+		FOmbolixAuditFinding Info;
+		Info.Severity = EOmbolixAuditSeverity::Info;
+		Info.Category = TEXT("Reference Graph");
+		Info.AssetPath = TEXT("/Game/Test/BP_Hero.BP_Hero");
+		Info.Summary = TEXT("Reference chain note");
+		SampleFindings.Add(Info);
+	}
+
+	const FString TempDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("OmbolixReports"));
+	const FString SarifPath = FPaths::Combine(TempDir, TEXT("test_auto.sarif"));
+	const FString JUnitPath = FPaths::Combine(TempDir, TEXT("test_auto.junit.xml"));
+
+	TestTrue(TEXT("ExportSarif must succeed"), FOmbolixReportExporter::ExportSarif(SampleFindings, SarifPath));
+	TestTrue(TEXT("ExportJUnitXml must succeed"), FOmbolixReportExporter::ExportJUnitXml(SampleFindings, JUnitPath));
+
+	FString SarifContent;
+	TestTrue(TEXT("SARIF file must be readable"), FFileHelper::LoadFileToString(SarifContent, *SarifPath));
+	TSharedPtr<FJsonObject> SarifRoot;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SarifContent);
+	TestTrue(TEXT("SARIF must be valid JSON"), FJsonSerializer::Deserialize(Reader, SarifRoot) && SarifRoot.IsValid());
+	if (SarifRoot.IsValid())
+	{
+		FString Version;
+		TestTrue(TEXT("SARIF version must be 2.1.0"), SarifRoot->TryGetStringField(TEXT("version"), Version) && Version == TEXT("2.1.0"));
+	}
+
+	FString JUnitContent;
+	TestTrue(TEXT("JUnit XML file must be readable"), FFileHelper::LoadFileToString(JUnitContent, *JUnitPath));
+	TestTrue(TEXT("JUnit XML must contain <testsuite"), JUnitContent.Contains(TEXT("<testsuite")));
+	TestTrue(TEXT("JUnit XML must contain <failure"), JUnitContent.Contains(TEXT("<failure")));
+	TestTrue(TEXT("JUnit XML must escape < and & characters"), JUnitContent.Contains(TEXT("&lt;12000&gt;")) && JUnitContent.Contains(TEXT("&amp;")));
+
+	IFileManager::Get().Delete(*SarifPath, false, true, true);
+	IFileManager::Get().Delete(*JUnitPath, false, true, true);
 	return true;
 }
 

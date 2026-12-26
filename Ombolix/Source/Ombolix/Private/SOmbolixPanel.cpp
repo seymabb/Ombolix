@@ -7,6 +7,7 @@
 #include "OmbolixBlueprintAnalyzer.h"
 #include "OmbolixHttpClient.h"
 #include "OmbolixLevelAuditor.h"
+#include "OmbolixPackagingAuditor.h"
 #include "OmbolixReferenceGraph.h"
 #include "OmbolixReferenceGuard.h"
 #include "OmbolixReportExporter.h"
@@ -489,6 +490,8 @@ FReply SOmbolixPanel::OnRunPerformanceAuditClicked()
 						Combined->Append(BpFindings);
 						const TArray<FOmbolixAuditFinding> LevelFindings = FOmbolixLevelAuditor::AuditWorld();
 						Combined->Append(LevelFindings);
+						const TArray<FOmbolixAuditFinding> PackagingFindings = FOmbolixPackagingAuditor::ScanProjectPackaging();
+						Combined->Append(PackagingFindings);
 						const TArray<FOmbolixRefChainReport> HeavyChains = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10);
 						Combined->Append(FOmbolixReferenceGraph::ConvertToAuditFindings(HeavyChains));
 						Combined->Sort([](const FOmbolixAuditFinding& A, const FOmbolixAuditFinding& B)
