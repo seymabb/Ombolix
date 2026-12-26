@@ -52,6 +52,25 @@ Get-ChildItem -Path $BackendSrc -Recurse -Force | ForEach-Object {
 Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination $StagingDir -Force
 Copy-Item -Path (Join-Path $RepoRoot "README.md") -Destination $StagingDir -Force
 
+# 3b. Integrity Gate: Ensure precompiled DLL and all studio rule profiles exist in release package
+$RequiredRelPaths = @(
+    "Ombolix\Ombolix.uplugin",
+    "Ombolix\Binaries\Win64\UnrealEditor-Ombolix.dll",
+    "Ombolix\Config\OmbolixRules.default.json",
+    "Ombolix\Config\Profiles\PC_AAA.json",
+    "Ombolix\Config\Profiles\Mobile_VR.json",
+    "Ombolix\Config\Profiles\Indie_Strict.json"
+)
+foreach ($reqRel in $RequiredRelPaths) {
+    $reqFull = Join-Path $StagingDir $reqRel
+    if (-not (Test-Path $reqFull)) {
+        Write-Error "PACKAGING INTEGRITY ERROR: Missing required file in release staging: $reqRel"
+        Remove-Item -Recurse -Force $StagingDir
+        exit 1
+    }
+}
+Write-Output "INTEGRITY_GATE_PASSED=True"
+
 # 4. Automated Secret & .env Leak Scan on staging tree
 $EnvLeaks = Get-ChildItem -Path $StagingDir -Recurse -File -Force | Where-Object { $_.Name -eq ".env" }
 if ($EnvLeaks) {
