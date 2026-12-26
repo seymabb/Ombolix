@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.8.4-0E1128.svg)](#verified-engineering-evidence)
 [![UE5 Tests](https://img.shields.io/badge/UE5%20Tests-28%2F28%20Ombolix.*-00E5FF.svg)](#verified-engineering-evidence)
-[![Backend CI](https://img.shields.io/badge/Backend%20Tests-20%2F20%20pytest-22C55E.svg)](.github/workflows/ci.yml)
+[![Backend CI](https://img.shields.io/badge/Backend%20Tests-26%2F26%20pytest-22C55E.svg)](.github/workflows/ci.yml)
 
 **Ombolix is not another generic chatbot sidebar.** It is an open-source (MIT) **Unreal Engine 5.8 C++20 Editor plugin** paired with a zero-terminal, multi-provider **FastAPI router** that performs deep **VRAM/Texture, StaticMesh LOD, Material shader, Level Lighting/Tick, Transitive Reference Memory Graph, and Blueprint `UEdGraph` performance audits** — plus **multimodal Viewport Vision**, **0–100 Health Score benchmarking**, **headless CI/CD Commandlet reporting**, and **human-approved, single-`Ctrl+Z` (`FScopedTransaction`) scene & asset optimizations** directly inside the Editor.
 
@@ -69,7 +69,7 @@ All checks below were executed directly on **Unreal Engine 5.8.4** (`MSVC 14.52.
 | **Live Headless CI/CD Commandlet & Profiles** | `UnrealEditor-Cmd.exe ... -run=OmbolixAudit [-Profile=Mobile_VR \| -FailOnCritical \| -MaxAllowedWarnings=0]` | **Default (`Indie_Strict`): `82 / 100`** (`ExitCode=0`, SARIF 2.1 + JUnit XML) vs **`-Profile=Mobile_VR`: `5 / 100`** (`31` findings) & `-MaxAllowedWarnings=0` **`ExitCode=1`** |
 | **Standalone Packaging & Release Zip** | `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` + `scripts/build_release.ps1` | **`BUILD SUCCESSFUL`** (`ExitCode=0`) + clean `.zip` + `.sha256` (`SECRET_SCAN_CLEAN=True`) |
 | **Red-Team Positive Detection, Real Undo & Scale Proofs** | `TextureOptimizeAndUndo`, `MipmapFixAndUndo`, `OverlappingLightsFixAndUndo`, `ComplexCollisionFixAndUndo`, `Rules.CustomOverrideAndFallback`, `Export.SarifAndJUnitValid`, `ScalePerformance` (`1,000` findings) | **Real `GEditor->UndoTransaction` verified** across Textures, Mipmaps, Lights & Chaos Physics Collisions; `1,000`-finding scoring + JSON in **`0.163 ms`** |
-| **Offline Backend & Budget Shield Suite** | `python -m pytest -v tests/` (includes multimodal Vision, 8 actions, `/api/v1/budget` & automatic free fallback) | **`20 / 20` Passed** (`0.49s`, `ExitCode=0`) |
+| **Offline Backend, Chaos & Budget Shield Suite** | `python -m pytest -v tests/` (API, BudgetGuard, Vision + 6 chaos/resilience scenarios) | **`26 / 26` Passed** (`0.71s`, `ExitCode=0`) |
 
 ---
 
@@ -101,6 +101,15 @@ OLLAMA_BASE_URL=
 ```
 - Open **Project Settings -> Plugins -> Ombolix** to configure `BackendBaseUrl`, `bAutoStartBackend`, `PreferredProvider`, `RoutingPolicy`, and `HardReferenceThreshold`.
 - Open **Window -> Ombolix AI Workspace** inside Unreal Editor.
+
+---
+
+## Documentation
+
+- [**System Architecture (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md) — Two-layer design (Zero-AI UE 5.8 C++ Engine vs. Optional Multimodal AI & Undo-Safe Action Layer) and security/privacy guarantees.
+- [**Studio CI/CD Integration (`docs/CI_CD_INTEGRATION.md`)**](docs/CI_CD_INTEGRATION.md) — `UOmbolixAuditCommandlet` CLI flags, exit codes, SARIF/JUnit artifacts, and copy-paste pipelines for GitHub Actions, GitLab CI, and Jenkins.
+- [**Custom Rules & Profiles Guide (`docs/CUSTOM_RULES_GUIDE.md`)**](docs/CUSTOM_RULES_GUIDE.md) — Complete JSON schema, side-by-side comparison of `Mobile_VR`, `Indie_Strict`, and `PC_AAA`, and `-RulesFile` override workflow.
+- [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) — Sealed release history and verified benchmarks.
 
 ---
 
