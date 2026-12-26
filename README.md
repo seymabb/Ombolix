@@ -1,9 +1,10 @@
 # Ombolix — Engineering, Performance Auditing & Undo-Safe Automation for Unreal Engine 5.8
 
+[![Ombolix Backend CI](https://github.com/seymabb/Ombolix/actions/workflows/ci.yml/badge.svg)](https://github.com/seymabb/Ombolix/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/seymabb/Ombolix?label=Latest%20Release&color=00E5FF)](https://github.com/seymabb/Ombolix/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.8.4-0E1128.svg)](#verified-engineering-evidence)
-[![UE5 Tests](https://img.shields.io/badge/UE5%20Tests-28%2F28%20Ombolix.*-00E5FF.svg)](#verified-engineering-evidence)
-[![Backend CI](https://img.shields.io/badge/Backend%20Tests-26%2F26%20pytest-22C55E.svg)](.github/workflows/ci.yml)
+[![UE5 Tests](https://img.shields.io/badge/UE5%20Tests-28%2F28%20Ombolix.*-22C55E.svg)](#verified-engineering-evidence)
 
 **Ombolix is not another generic chatbot sidebar.** It is an open-source (MIT) **Unreal Engine 5.8 C++20 Editor plugin** paired with a zero-terminal, multi-provider **FastAPI router** that performs deep **VRAM/Texture, StaticMesh LOD, Material shader, Level Lighting/Tick, Transitive Reference Memory Graph, and Blueprint `UEdGraph` performance audits** — plus **multimodal Viewport Vision**, **0–100 Health Score benchmarking**, **headless CI/CD Commandlet reporting**, and **human-approved, single-`Ctrl+Z` (`FScopedTransaction`) scene & asset optimizations** directly inside the Editor.
 

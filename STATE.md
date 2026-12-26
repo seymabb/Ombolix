@@ -1,6 +1,6 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 15:29 (UTC+3)
+- **Son Güncelleme:** 26.12.2026 15:51 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
 - **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md` | **Dokümanlar:** `docs/` (`5` belge: `ARCHITECTURE`, `CI_CD_INTEGRATION`, `CUSTOM_RULES_GUIDE`, `MEGAGRANTS_APPLICATION_PACK`, `DEMO_VIDEO_SCRIPT`)
 
@@ -35,7 +35,7 @@
   - Doğrulama: `Build.bat` (`BUILD_EXIT_CODE=0`, `6.58s`, `0` hata/uyarı) + `UnrealEditor-Cmd.exe` (`TEST_EXIT_CODE=0`, `28/28` `Ombolix.*` `Success`, `0 Failed`, port 8000 `uvicorn` artığı `0`).
 - **MegaGrants Başvuru Paketi Güncellemesi:** `docs/MEGAGRANTS_APPLICATION_PACK.md` içine gerçek GitHub repo/release URL'leri (`https://github.com/seymabb/Ombolix`, `.../releases/tag/v1.0.0-rc3`), *"Why Not Built-In UE5 Tools?"* karşılaştırma tablosu (`Unreal Insights`, `Size Map`, `Data Validation` vs Ombolix) ve *"Explicit v1.0 Non-Goals & v2.0 Roadmap"* (Blender `bpy` LOD/Decimate/Collision köprüsü) eklendi; `4c3c422` UI commit'i ile birlikte `origin/main`'e push edildi.
 
-- **Release `v1.0.0-rc4` (3 Sekmeli UI + Sertleştirilmiş Win64 Paketi):** `CHANGELOG.md` ve `docs/MEGAGRANTS_APPLICATION_PACK.md` (`v1.0.0-rc4` linki) güncellendi; `RunUAT.bat BuildPlugin` (`ExitCode=0`), `build_release.ps1 -Version v1.0.0-rc4` (`18,474,410 B`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`), Clean-Room Blueprint-only testi (`ExitCode=0`, `0` hata/uyarı, `6` rapor) ve `pytest` (`26/26`) doğrulandı.
+- **Release `v1.0.0-rc4` (3 Sekmeli UI + Sertleştirilmiş Win64 Paketi):** `CHANGELOG.md` ve `docs/MEGAGRANTS_APPLICATION_PACK.md` (`v1.0.0-rc4` linki) güncellendi; `RunUAT.bat BuildPlugin` (`ExitCode=0`), `build_release.ps1 -Version v1.0.0-rc4` (`18,474,410 B`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`), Clean-Room Blueprint-only testi (`ExitCode=0`, `0` hata/uyarı, `6` rapor) ve `pytest` (`26/26`) doğrulandı; GitHub Actions CI (`51947906000`, `16s`) **yeşil (`completed / success`)**, `v1.0.0-rc4` `Latest` Release olarak yayınlandı (`v1.0.0-rc3` `Pre-release`), repo açıklaması/8 etiket ve canlı `README.md` rozetleri eklendi.
 
 ---
 
