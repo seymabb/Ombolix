@@ -1,0 +1,143 @@
+#include "OmbolixAuditCommandlet.h"
+#include "Ombolix.h"
+#include "OmbolixAssetAuditor.h"
+#include "OmbolixBenchmarkTracker.h"
+#include "OmbolixBlueprintAnalyzer.h"
+#include "OmbolixReferenceGraph.h"
+#include "OmbolixReportExporter.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
+#include "Misc/App.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+
+UOmbolixAuditCommandlet::UOmbolixAuditCommandlet()
+{
+	IsClient = false;
+	IsServer = false;
+	IsEditor = true;
+	LogToConsole = true;
+	ShowErrorCount = true;
+}
+
+int32 UOmbolixAuditCommandlet::Main(const FString& Params)
+{
+	FString OutputDir;
+	FParse::Value(*Params, TEXT("OutputDir="), OutputDir);
+	OutputDir = OutputDir.TrimQuotes().TrimStartAndEnd();
+	if (OutputDir.IsEmpty())
+	{
+		OutputDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("OmbolixReports")));
+	}
+	else
+	{
+		OutputDir = FPaths::ConvertRelativePathToFull(OutputDir);
+	}
+
+	const bool bFailOnCritical = FParse::Param(*Params, TEXT("FailOnCritical"));
+
+	if (!IFileManager::Get().MakeDirectory(*OutputDir, true))
+	{
+		UE_LOG(LogOmbolix, Error, TEXT("OmbolixAuditCommandlet: OutputDir olusturulamadi: %s"), *OutputDir);
+		return 1;
+	}
+
+	UE_LOG(LogOmbolix, Display, TEXT("OMBOLIX_CI_START: Project=%s OutputDir=%s FailOnCritical=%d"),
+		FApp::GetProjectName(), *OutputDir, bFailOnCritical ? 1 : 0);
+
+	// Ensure AssetRegistry is fully populated in headless commandlet mode
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	AssetRegistry.SearchAllAssets(true);
+
+	// 1. Asset Auditor (Texture VRAM, StaticMesh, Material)
+	TArray<FOmbolixAuditFinding> Combined = FOmbolixAssetAuditor::ScanProjectAssets(300);
+
+	// 2. Blueprint UEdGraph Analyzer
+	const TArray<FOmbolixAuditFinding> BpFindings = FOmbolixBlueprintAnalyzer::ScanProjectBlueprints(200);
+	Combined.Append(BpFindings);
+
+	// 3. Deep Transitive Reference Memory Graph
+	const TArray<FOmbolixRefChainReport> HeavyChains = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10, 400);
+	Combined.Append(FOmbolixReferenceGraph::ConvertToAuditFindings(HeavyChains));
+
+	Combined.Sort([](const FOmbolixAuditFinding& A, const FOmbolixAuditFinding& B)
+	{
+		if (A.Severity != B.Severity)
+		{
+			return static_cast<uint8>(A.Severity) < static_cast<uint8>(B.Severity);
+		}
+		return A.EstimatedSavingsMB > B.EstimatedSavingsMB;
+	});
+
+	// 4. Health Score & Baseline Delta
+	const FString BaselinePath = FPaths::Combine(OutputDir, TEXT("baseline.json"));
+	const FOmbolixBenchmarkDelta Delta = FOmbolixBenchmarkTracker::EvaluateAgainstBaseline(Combined, true, BaselinePath);
+
+	// 5. Export .md and .html reports
+	const FOmbolixReportExportResult ExportRes = FOmbolixReportExporter::ExportAuditReport(Combined, TEXT("OmbolixCI"), OutputDir);
+
+	// 6. Write ombolix_ci_report.json
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("project_name"), FApp::GetProjectName());
+	Root->SetStringField(TEXT("timestamp"), FDateTime::Now().ToString(TEXT("%d.%m.%Y %H:%M:%S")));
+	Root->SetNumberField(TEXT("health_score"), Delta.Current.HealthScore);
+	Root->SetNumberField(TEXT("critical_count"), Delta.Current.CriticalCount);
+	Root->SetNumberField(TEXT("warning_count"), Delta.Current.WarningCount);
+	Root->SetNumberField(TEXT("info_count"), Delta.Current.InfoCount);
+	Root->SetNumberField(TEXT("total_findings"), Delta.Current.TotalFindings);
+	Root->SetNumberField(TEXT("estimated_potential_savings_mb"), Delta.Current.EstimatedPotentialSavingsMB);
+	Root->SetBoolField(TEXT("has_baseline"), Delta.bHasBaseline);
+	Root->SetNumberField(TEXT("score_delta"), Delta.ScoreDelta);
+	Root->SetStringField(TEXT("markdown_report"), ExportRes.MarkdownPath);
+	Root->SetStringField(TEXT("html_report"), ExportRes.HtmlPath);
+
+	TArray<TSharedPtr<FJsonValue>> FindingsArray;
+	for (const FOmbolixAuditFinding& F : Combined)
+	{
+		TSharedRef<FJsonObject> Item = MakeShared<FJsonObject>();
+		Item->SetStringField(TEXT("severity"), FOmbolixAssetAuditor::SeverityToString(F.Severity));
+		Item->SetStringField(TEXT("category"), F.Category);
+		Item->SetStringField(TEXT("asset_path"), F.AssetPath);
+		Item->SetStringField(TEXT("summary"), F.Summary);
+		Item->SetNumberField(TEXT("estimated_savings_mb"), F.EstimatedSavingsMB);
+		Item->SetStringField(TEXT("recommended_fix"), F.RecommendedFix);
+		FindingsArray.Add(MakeShared<FJsonValueObject>(Item));
+	}
+	Root->SetArrayField(TEXT("findings"), FindingsArray);
+
+	FString JsonOutput;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonOutput);
+	FJsonSerializer::Serialize(Root, Writer);
+
+	const FString JsonPath = FPaths::Combine(OutputDir, TEXT("ombolix_ci_report.json"));
+	const bool bSavedJson = FFileHelper::SaveStringToFile(JsonOutput, *JsonPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	if (!bSavedJson || !ExportRes.bSuccess)
+	{
+		UE_LOG(LogOmbolix, Error, TEXT("OMBOLIX_CI_ERROR: Rapor dosyalari yazilamadi (JSON=%d, MD/HTML=%d)."),
+			bSavedJson ? 1 : 0, ExportRes.bSuccess ? 1 : 0);
+		return 1;
+	}
+
+	UE_LOG(LogOmbolix, Display,
+		TEXT("OMBOLIX_CI_SUMMARY: HealthScore=%d/100 Total=%d Critical=%d Warning=%d Info=%d SavingsMB=%.2f"),
+		Delta.Current.HealthScore, Delta.Current.TotalFindings, Delta.Current.CriticalCount,
+		Delta.Current.WarningCount, Delta.Current.InfoCount, Delta.Current.EstimatedPotentialSavingsMB);
+	UE_LOG(LogOmbolix, Display, TEXT("OMBOLIX_CI_FILES: JSON=%s | MD=%s | HTML=%s"),
+		*JsonPath, *ExportRes.MarkdownPath, *ExportRes.HtmlPath);
+
+	if (bFailOnCritical && Delta.Current.CriticalCount > 0)
+	{
+		UE_LOG(LogOmbolix, Error, TEXT("OMBOLIX_CI_FAIL: -FailOnCritical aktif ve %d kritik bulgu tespit edildi."),
+			Delta.Current.CriticalCount);
+		return 1;
+	}
+
+	return 0;
+}

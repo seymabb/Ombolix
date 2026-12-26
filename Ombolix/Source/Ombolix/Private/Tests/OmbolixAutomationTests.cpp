@@ -1,13 +1,17 @@
 #include "Misc/AutomationTest.h"
 #include "OmbolixActionExecutor.h"
 #include "OmbolixAssetAuditor.h"
+#include "OmbolixBenchmarkTracker.h"
 #include "OmbolixBlueprintAnalyzer.h"
+#include "OmbolixLevelAuditor.h"
 #include "OmbolixReferenceGraph.h"
 #include "OmbolixReportExporter.h"
 #include "OmbolixSettings.h"
 #include "OmbolixViewportCapture.h"
 #include "Editor.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "UObject/Package.h"
 
@@ -432,6 +436,107 @@ bool FOmbolixOutlinerGuardTest::RunTest(const FString& Parameters)
 
 	AddInfo(FString::Printf(TEXT("OMBOLIX_OUTLINER_GUARD: bHasWorld=%d bSuccess=%d Msg=%s"),
 		bHasEditorWorld ? 1 : 0, Res.bSuccess ? 1 : 0, *Res.Message));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixLevelAuditorTickFixTest,
+	"Ombolix.Audit.LevelAuditorTickFix",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixLevelAuditorTickFixTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	TestNotNull(TEXT("Editor World must be available for LevelAuditorTickFix test"), World);
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AStaticMeshActor* TestActor = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+	TestNotNull(TEXT("Transient AStaticMeshActor must spawn"), TestActor);
+	if (!TestActor)
+	{
+		return false;
+	}
+
+	TestActor->PrimaryActorTick.bCanEverTick = true;
+
+	const TArray<FOmbolixAuditFinding> FindingsBefore = FOmbolixLevelAuditor::AuditWorld(World);
+	bool bDetectedTickIssue = false;
+	for (const FOmbolixAuditFinding& F : FindingsBefore)
+	{
+		if (F.Category.Equals(TEXT("Performance")) && F.AssetPath.Equals(TestActor->GetPathName()))
+		{
+			bDetectedTickIssue = true;
+			break;
+		}
+	}
+	TestTrue(TEXT("LevelAuditor must detect unnecessary bCanEverTick on AStaticMeshActor"), bDetectedTickIssue);
+
+	const int32 FixedCount = FOmbolixLevelAuditor::DisableUnnecessaryStaticMeshTicks(World);
+	TestTrue(TEXT("DisableUnnecessaryStaticMeshTicks must fix at least 1 actor"), FixedCount >= 1);
+	TestFalse(TEXT("TestActor bCanEverTick must be false after fix"), TestActor->PrimaryActorTick.bCanEverTick);
+
+	AddInfo(FString::Printf(TEXT("OMBOLIX_LEVEL_TICK_FIX: Detected=%d FixedCount=%d"), bDetectedTickIssue ? 1 : 0, FixedCount));
+
+	TestActor->Destroy();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixBenchmarkScoreAndDeltaTest,
+	"Ombolix.Benchmark.ScoreAndDelta",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixBenchmarkScoreAndDeltaTest::RunTest(const FString& Parameters)
+{
+	TArray<FOmbolixAuditFinding> BeforeFindings;
+	for (int32 i = 0; i < 2; ++i)
+	{
+		FOmbolixAuditFinding Crit;
+		Crit.Severity = EOmbolixAuditSeverity::Critical;
+		Crit.EstimatedSavingsMB = 20.0f;
+		BeforeFindings.Add(Crit);
+	}
+	for (int32 i = 0; i < 3; ++i)
+	{
+		FOmbolixAuditFinding Warn;
+		Warn.Severity = EOmbolixAuditSeverity::Warning;
+		Warn.EstimatedSavingsMB = (i == 0) ? 10.0f : 0.0f;
+		BeforeFindings.Add(Warn);
+	}
+
+	TArray<FOmbolixAuditFinding> AfterFindings;
+	{
+		FOmbolixAuditFinding Warn;
+		Warn.Severity = EOmbolixAuditSeverity::Warning;
+		Warn.EstimatedSavingsMB = 10.0f;
+		AfterFindings.Add(Warn);
+	}
+
+	const FOmbolixBenchmarkSnapshot BeforeSnap = FOmbolixBenchmarkTracker::BuildSnapshot(BeforeFindings);
+	const FOmbolixBenchmarkSnapshot AfterSnap = FOmbolixBenchmarkTracker::BuildSnapshot(AfterFindings);
+	const FOmbolixBenchmarkDelta Delta = FOmbolixBenchmarkTracker::CompareSnapshots(BeforeSnap, AfterSnap);
+
+	TestEqual(TEXT("Before HealthScore must be 100 - 2*12 - 3*3 = 67"), BeforeSnap.HealthScore, 67);
+	TestEqual(TEXT("After HealthScore must be 100 - 0*12 - 1*3 = 97"), AfterSnap.HealthScore, 97);
+	TestEqual(TEXT("ScoreDelta must be +30"), Delta.ScoreDelta, 30);
+	TestEqual(TEXT("CriticalDelta must be -2"), Delta.CriticalDelta, -2);
+	TestEqual(TEXT("WarningDelta must be -2"), Delta.WarningDelta, -2);
+	TestTrue(TEXT("SavedVramMB must be ~40.0 MB"), FMath::IsNearlyEqual(Delta.SavedVramMB, 40.0f, 0.01f));
+	TestEqual(TEXT("Score lower clamp must be 0"), FOmbolixBenchmarkTracker::CalculateHealthScore(20, 0), 0);
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_BENCHMARK_DELTA: Before=%d/100 After=%d/100 Delta=%+d SavedVRAM=%.2fMB"),
+		BeforeSnap.HealthScore, AfterSnap.HealthScore, Delta.ScoreDelta, Delta.SavedVramMB));
 
 	return true;
 }

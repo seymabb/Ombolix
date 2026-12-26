@@ -114,5 +114,27 @@
 ## Faz 7.3 — Toplu Otomatik Onarım & Sahne Düzenleyici (`FScopedTransaction`)
 - **Adım 7.3.1:** `BatchOptimizeTextures` (tek `FScopedTransaction`), `EnableNaniteForStaticMesh`, `organize_scene_outliner` (`Ombolix/Lighting`, `Meshes`, `Gameplay`, `Volumes`) + backend şeması + `pytest`.
 
-## Faz 7.4 — Headless UE5 Doğrulama Paketi
+## Faz 7.4 — Headless UE5 Doğrulama Paketi (Tamamlandı)
 - **Adım 7.4.1 (`OmbolixAutomationTests.cpp`):** `SyntheticJpegEncode`, `ReferenceGraphSafety`, `OutlinerGuard` -> `Build.bat` + `UnrealEditor-Cmd.exe` headless koşumu (`0 Failed`).
+
+---
+
+## Faz 8.1 — Sahne Işık & Tick Darboğaz Denetçisi (`OmbolixLevelAuditor`) (Aktif Faz)
+- **Adım 8.1.1 (`OmbolixLevelAuditor.h/.cpp`):**
+  - Aktif Editör dünyasını (`UWorld*`) güvenli analiz eder (dünya yoksa çökmeden boş rapor döner).
+  - VSM / Gölge Çakışması (`Lighting`): `CastShadows == true` ve `Mobility == Movable` olan `UPointLightComponent` / `USpotLightComponent` ışıklarının `AttenuationRadius` yarıçaplarının `>= 3` ışıkla üst üste binmesi (`Critical`/`Warning`).
+  - Gereksiz `Actor Tick` (`Performance`): `AStaticMeshActor` vb. statik dekoratif aktörlerde `PrimaryActorTick.bCanEverTick == true` açık kalması (`Warning`).
+  - Güvenli onarım: `DisableUnnecessaryStaticMeshTicks(UWorld* World)` — tek `FScopedTransaction` + `Modify()` içinde gereksiz `bCanEverTick` bayraklarını kapatır.
+
+## Faz 8.2 — Proje Sağlık Skoru (0–100) & Önce/Sonra Benchmark Takibi (`OmbolixBenchmarkTracker`)
+- **Adım 8.2.1 (`OmbolixBenchmarkTracker.h/.cpp` + `OmbolixReportExporter` + `SOmbolixPanel`):**
+  - Deterministik Sağlık Skoru (`max(0, 100 - Critical*12 - Warning*3)`), `Saved/OmbolixReports/baseline.json` anlık görüntüsü ve Önce/Sonra Delta raporu (`ScoreDelta`, `CriticalDelta`, `WarningDelta`, `SavedVramMB`).
+  - `FOmbolixReportExporter` `.md`/`.html` üstüne Sağlık Skoru + Önce/Sonra tablosu, `SOmbolixPanel` özetinde canlı `Skor: XX/100`.
+
+## Faz 8.3 — Stüdyo CI/CD Headless Commandlet (`UOmbolixAuditCommandlet`)
+- **Adım 8.3.1 (`OmbolixAuditCommandlet.h/.cpp`):**
+  - `UnrealEditor-Cmd.exe "<Project>.uproject" -run=OmbolixAudit -OutputDir="<Dir>" [-FailOnCritical]`
+  - AssetAuditor + BlueprintAnalyzer + ReferenceGraph + Sağlık Skoru koşar; `ombolix_ci_report.json`, `.md`, `.html` üretir; `-FailOnCritical` + `CriticalCount > 0` ise `1`, aksi halde `0` döner.
+
+## Faz 8.4 — Headless Test + Canlı Commandlet Koşumu + `BuildPlugin` + `v0.8.0` Commit
+- **Adım 8.4.1 (`OmbolixAutomationTests.cpp`):** `LevelAuditorTickFix` + `ScoreAndDelta` -> `Build.bat` + `UnrealEditor-Cmd.exe` headless testler + canlı `-run=OmbolixAudit` koşumu + `RunUAT.bat BuildPlugin` + `v0.8.0` Git commit.

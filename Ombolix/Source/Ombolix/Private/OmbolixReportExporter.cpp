@@ -1,5 +1,6 @@
 #include "OmbolixReportExporter.h"
 #include "Ombolix.h"
+#include "OmbolixBenchmarkTracker.h"
 #include "HAL/FileManager.h"
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
@@ -30,11 +31,14 @@ namespace
 
 FOmbolixReportExportResult FOmbolixReportExporter::ExportAuditReport(
 	const TArray<FOmbolixAuditFinding>& Findings,
-	const FString& FilePrefix)
+	const FString& FilePrefix,
+	const FString& OutputDirOverride)
 {
 	FOmbolixReportExportResult Res;
 
-	const FString ReportDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("OmbolixReports")));
+	const FString ReportDir = OutputDirOverride.TrimStartAndEnd().IsEmpty()
+		? FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("OmbolixReports")))
+		: FPaths::ConvertRelativePathToFull(OutputDirOverride.TrimStartAndEnd());
 	if (!IFileManager::Get().MakeDirectory(*ReportDir, true))
 	{
 		Res.Message = FString::Printf(TEXT("Rapor klasoru olusturulamadi: %s"), *ReportDir);
@@ -48,25 +52,38 @@ FOmbolixReportExportResult FOmbolixReportExporter::ExportAuditReport(
 	const FString CleanPrefix = FilePrefix.TrimStartAndEnd().IsEmpty() ? TEXT("OmbolixAudit") : FilePrefix.TrimStartAndEnd();
 	const FString ProjectName = FApp::GetProjectName();
 
-	int32 CriticalCount = 0;
-	int32 WarningCount = 0;
-	int32 InfoCount = 0;
-	float TotalSavingsMB = 0.0f;
-	for (const FOmbolixAuditFinding& F : Findings)
-	{
-		if (F.Severity == EOmbolixAuditSeverity::Critical) { ++CriticalCount; }
-		else if (F.Severity == EOmbolixAuditSeverity::Warning) { ++WarningCount; }
-		else { ++InfoCount; }
-		TotalSavingsMB += F.EstimatedSavingsMB;
-	}
+	const FString BaselinePath = FPaths::Combine(ReportDir, TEXT("baseline.json"));
+	const FOmbolixBenchmarkDelta Delta = FOmbolixBenchmarkTracker::EvaluateAgainstBaseline(Findings, false, BaselinePath);
+	const int32 HealthScore = Delta.Current.HealthScore;
+	const int32 CriticalCount = Delta.Current.CriticalCount;
+	const int32 WarningCount = Delta.Current.WarningCount;
+	const int32 InfoCount = Delta.Current.InfoCount;
+	const float TotalSavingsMB = Delta.Current.EstimatedPotentialSavingsMB;
 
 	// Build Markdown
 	FString Md;
 	Md += FString::Printf(TEXT("# Ombolix UE 5.8 Performans Denetim Raporu\n\n"));
 	Md += FString::Printf(TEXT("- **Proje:** `%s`\n"), *ProjectName);
 	Md += FString::Printf(TEXT("- **Tarih:** `%s`\n"), *TimestampHuman);
+	Md += FString::Printf(TEXT("- **Proje Saglik Skoru:** **`%d / 100`**\n"), HealthScore);
 	Md += FString::Printf(TEXT("- **Toplam Bulgu:** `%d` (`%d` Kritik | `%d` Uyari | `%d` Bilgi)\n"), Findings.Num(), CriticalCount, WarningCount, InfoCount);
 	Md += FString::Printf(TEXT("- **Toplam Tahmini VRAM Tasarrufu:** `~%.2f MB`\n\n"), TotalSavingsMB);
+
+	Md += TEXT("## Proje Saglik Skoru & Once/Sonra Karsilastirma\n\n");
+	if (Delta.bHasBaseline)
+	{
+		Md += TEXT("| Metrik | Once (Baseline) | Simdi | Fark (Delta) |\n");
+		Md += TEXT("| :--- | ---: | ---: | ---: |\n");
+		Md += FString::Printf(TEXT("| Saglik Skoru (0-100) | %d | %d | %+d |\n"), Delta.Baseline.HealthScore, Delta.Current.HealthScore, Delta.ScoreDelta);
+		Md += FString::Printf(TEXT("| Kritik Bulgu | %d | %d | %+d |\n"), Delta.Baseline.CriticalCount, Delta.Current.CriticalCount, Delta.CriticalDelta);
+		Md += FString::Printf(TEXT("| Uyari Bulgu | %d | %d | %+d |\n"), Delta.Baseline.WarningCount, Delta.Current.WarningCount, Delta.WarningDelta);
+		Md += FString::Printf(TEXT("| Potansiyel VRAM Yuku (MB) | %.2f | %.2f | Tasarruf: %.2f MB |\n\n"),
+			Delta.Baseline.EstimatedPotentialSavingsMB, Delta.Current.EstimatedPotentialSavingsMB, Delta.SavedVramMB);
+	}
+	else
+	{
+		Md += FString::Printf(TEXT("> Mevcut Saglik Skoru: **%d / 100** (Once/Sonra karsilastirmasi icin `baseline.json` henuz olusturulmamis).\n\n"), HealthScore);
+	}
 
 	if (Findings.Num() == 0)
 	{
@@ -99,12 +116,28 @@ FOmbolixReportExportResult FOmbolixReportExporter::ExportAuditReport(
 	Html += FString::Printf(TEXT("<h1>Ombolix UE 5.8 Performans Denetim Raporu</h1><p>Proje: <b>%s</b> | Tarih: <b>%s</b></p>"),
 		*EscapeHtml(ProjectName), *EscapeHtml(TimestampHuman));
 	Html += TEXT("<div class=\"cards\">");
+	Html += FString::Printf(TEXT("<div class=\"card\">Saglik Skoru: <b style=\"color:#00E5FF;font-size:18px;\">%d / 100</b></div>"), HealthScore);
 	Html += FString::Printf(TEXT("<div class=\"card\">Toplam Bulgu: <b>%d</b></div>"), Findings.Num());
 	Html += FString::Printf(TEXT("<div class=\"card\">Kritik: <b class=\"sev-KRITIK\">%d</b></div>"), CriticalCount);
 	Html += FString::Printf(TEXT("<div class=\"card\">Uyari: <b class=\"sev-UYARI\">%d</b></div>"), WarningCount);
 	Html += FString::Printf(TEXT("<div class=\"card\">Bilgi: <b class=\"sev-BILGI\">%d</b></div>"), InfoCount);
 	Html += FString::Printf(TEXT("<div class=\"card\">Tahmini VRAM Tasarrufu: <b>~%.2f MB</b></div>"), TotalSavingsMB);
 	Html += TEXT("</div>");
+
+	if (Delta.bHasBaseline)
+	{
+		Html += TEXT("<h2>Once / Sonra Benchmark Karsilastirmasi</h2>");
+		Html += TEXT("<table><thead><tr><th>Metrik</th><th>Once (Baseline)</th><th>Simdi</th><th>Fark (Delta)</th></tr></thead><tbody>");
+		Html += FString::Printf(TEXT("<tr><td>Saglik Skoru (0-100)</td><td>%d</td><td>%d</td><td><b>%+d</b></td></tr>"),
+			Delta.Baseline.HealthScore, Delta.Current.HealthScore, Delta.ScoreDelta);
+		Html += FString::Printf(TEXT("<tr><td>Kritik Bulgu</td><td>%d</td><td>%d</td><td>%+d</td></tr>"),
+			Delta.Baseline.CriticalCount, Delta.Current.CriticalCount, Delta.CriticalDelta);
+		Html += FString::Printf(TEXT("<tr><td>Uyari Bulgu</td><td>%d</td><td>%d</td><td>%+d</td></tr>"),
+			Delta.Baseline.WarningCount, Delta.Current.WarningCount, Delta.WarningDelta);
+		Html += FString::Printf(TEXT("<tr><td>Potansiyel VRAM Yuku (MB)</td><td>%.2f</td><td>%.2f</td><td>Tasarruf: %.2f MB</td></tr>"),
+			Delta.Baseline.EstimatedPotentialSavingsMB, Delta.Current.EstimatedPotentialSavingsMB, Delta.SavedVramMB);
+		Html += TEXT("</tbody></table>");
+	}
 
 	if (Findings.Num() == 0)
 	{

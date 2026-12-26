@@ -14,9 +14,10 @@ struct FOmbolixReportExportResult
 class FOmbolixReportExporter
 {
 public:
-	/** Exports audit findings to Saved/OmbolixReports as both .md and .html files. */
+	/** Exports audit findings to Saved/OmbolixReports (or OutputDirOverride) as both .md and .html files with Health Score & Before/After Delta. */
 	static FOmbolixReportExportResult ExportAuditReport(
 		const TArray<FOmbolixAuditFinding>& Findings,
-		const FString& FilePrefix = TEXT("OmbolixAudit")
+		const FString& FilePrefix = TEXT("OmbolixAudit"),
+		const FString& OutputDirOverride = FString()
 	);
 };

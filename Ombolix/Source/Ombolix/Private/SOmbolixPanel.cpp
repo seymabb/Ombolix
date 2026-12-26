@@ -3,8 +3,10 @@
 #include "OmbolixActionExecutor.h"
 #include "OmbolixAssetAuditor.h"
 #include "OmbolixBackendManager.h"
+#include "OmbolixBenchmarkTracker.h"
 #include "OmbolixBlueprintAnalyzer.h"
 #include "OmbolixHttpClient.h"
+#include "OmbolixLevelAuditor.h"
 #include "OmbolixReferenceGraph.h"
 #include "OmbolixReferenceGuard.h"
 #include "OmbolixReportExporter.h"
@@ -192,6 +194,14 @@ void SOmbolixPanel::Construct(const FArguments& InArgs)
 					[
 						SAssignNew(AuditSummaryText, STextBlock)
 						.Text(FText::FromString(TEXT("Denetim Raporu: Henuz calistirilmadi ('Proje Performans Denetimi' butonuna tiklayin).")))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(8.f, 0.f, 0.f, 0.f)
+					[
+						SNew(SButton)
+						.Text(FText::FromString(TEXT("Gereksiz Tick Kapat (Ctrl+Z)")))
+						.OnClicked(this, &SOmbolixPanel::OnFixStaticMeshTicksClicked)
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -476,6 +486,8 @@ FReply SOmbolixPanel::OnRunPerformanceAuditClicked()
 						Panel->BlueprintAuditHandle.Reset();
 						Panel->bIsAuditing = false;
 						Combined->Append(BpFindings);
+						const TArray<FOmbolixAuditFinding> LevelFindings = FOmbolixLevelAuditor::AuditWorld();
+						Combined->Append(LevelFindings);
 						const TArray<FOmbolixRefChainReport> HeavyChains = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10);
 						Combined->Append(FOmbolixReferenceGraph::ConvertToAuditFindings(HeavyChains));
 						Combined->Sort([](const FOmbolixAuditFinding& A, const FOmbolixAuditFinding& B)
@@ -500,6 +512,21 @@ FReply SOmbolixPanel::OnExportAuditReportClicked()
 {
 	const FOmbolixReportExportResult ExportRes = FOmbolixReportExporter::ExportAuditReport(LastAuditFindings);
 	AppendMessage(ExportRes.bSuccess ? TEXT("Rapor [OK]") : TEXT("Rapor [Hata]"), ExportRes.Message);
+	return FReply::Handled();
+}
+
+FReply SOmbolixPanel::OnFixStaticMeshTicksClicked()
+{
+	const int32 FixedCount = FOmbolixLevelAuditor::DisableUnnecessaryStaticMeshTicks();
+	if (FixedCount > 0)
+	{
+		AppendMessage(TEXT("LevelAuditor [OK]"),
+			FString::Printf(TEXT("%d AStaticMeshActor uzerinde gereksiz bCanEverTick kapatildi [Ctrl+Z ile geri alinabilir]."), FixedCount));
+	}
+	else
+	{
+		AppendMessage(TEXT("LevelAuditor"), TEXT("Aktif sahnede gereksiz Tick acik AStaticMeshActor bulunamadi."));
+	}
 	return FReply::Handled();
 }
 
@@ -599,14 +626,16 @@ void SOmbolixPanel::PopulateAuditFindings(const TArray<FOmbolixAuditFinding>& Fi
 		TotalSavingsMB += F.EstimatedSavingsMB;
 	}
 
+	const FOmbolixBenchmarkSnapshot Snap = FOmbolixBenchmarkTracker::BuildSnapshot(Findings);
+
 	LastAuditFindings = Findings;
 	LastProjectContext = FOmbolixAssetAuditor::FormatAuditSummaryJson(Findings);
 
 	if (AuditSummaryText.IsValid())
 	{
 		const FString SummaryLine = FString::Printf(
-			TEXT("Denetim Raporu: %d KRITIK | %d UYARI | %d BILGI | Toplam Tahmini VRAM Tasarrufu: ~%.2f MB"),
-			CriticalCount, WarningCount, InfoCount, TotalSavingsMB);
+			TEXT("Denetim Raporu: Skor: %d/100 | %d KRITIK | %d UYARI | %d BILGI | Toplam Tahmini VRAM Tasarrufu: ~%.2f MB"),
+			Snap.HealthScore, CriticalCount, WarningCount, InfoCount, TotalSavingsMB);
 		AuditSummaryText->SetText(FText::FromString(SummaryLine));
 	}
 
