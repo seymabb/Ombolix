@@ -1,6 +1,6 @@
 # Ombolix Proje — Canlı Durum Kilidi (STATE.md)
 
-- **Son Güncelleme:** 26.12.2026 18:22 (UTC+3)
+- **Son Güncelleme:** 29.12.2026 18:30 (UTC+3)
 - **Çalışma Alanı:** `C:\Users\adems\Desktop\Ombolix_Proje`
 - **Yol Haritası:** `ROADMAP.md` | **Değişiklik Günlüğü:** `CHANGELOG.md` | **Dokümanlar:** `docs/` (`5` belge: `ARCHITECTURE`, `CI_CD_INTEGRATION`, `CUSTOM_RULES_GUIDE`, `MEGAGRANTS_APPLICATION_PACK`, `DEMO_VIDEO_SCRIPT`)
 
@@ -17,12 +17,16 @@
   - `RunUAT.bat BuildPlugin -TargetPlatforms=Win64 -Rocket` -> **`ExitCode=0`** (`BUILD SUCCESSFUL`).
   - `Saved/Releases/Ombolix_v1.0.0-rc5_UE5.8_Win64.zip` (`18,515,329` bayt, `SHA256: 075678925e69082ad37dc6183b1f060855a42e9db7a097250673a02938b13175`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`).
   - **Clean-Room Sıfır Blueprint-Only Proje Testi (`v1.0.0-rc5`):** C++ derlemesi olmadan `-run=OmbolixAudit -Profile=Mobile_VR -MaxAssets=0` -> **`ExitCode=0`**, `Success - 0 error(s), 0 warning(s)`, `Mobile_VR.json` (`MaxAssets=UNLIMITED`) yüklendi, `6` çıktı dosyası üretildi ve geçici test klasörü silindi.
-- **Headless UE5 Testleri:** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`54` test: `50` succeeded + `4` warnings, **`0 Failed`**; eklentinin **`30/30`** `Ombolix.*` testi tam `Success`, yeni `CompressedVramEstimate` + `CalibratedCurve` dahil).
-- **Gerçek AAA Tam Proje Benchmark (`LyraStarterGame`, UE 5.8.4 — `-MaxAssets=0`, Gerçek GPU Sıkıştırılmış VRAM & Kalibre Skor):**
+- **Headless UE5 Testleri:** `UnrealEditor-Cmd.exe` (`Ombolix`) -> **`TEST_EXIT_CODE=0`** (`57` test: `53` succeeded + `4` warnings, **`0 Failed`**; eklentinin **`33/33`** `Ombolix.*` testi tam `Success` — yeni `MinCutImpactExact`, `BeforeAfterDelta`, `DryRunPreviewSafety` dahil).
+- **Gerçek AAA Tam Proje Benchmark + Min-Cut (`LyraStarterGame`, UE 5.8.4 — `-MaxAssets=0`):**
   - Tarama Kapsamı: **`419`** asset (`UTexture2D`/`UStaticMesh`/`UMaterial`) + **`127`** Blueprint + Packaging + **`2,840`** Reference Graph kök paketi (`0` C++ derleme).
-  - **`PC_AAA` (`-MaxAssets=0`):** `ExitCode=0`, commandlet süresi **`11.22s`** (duvar saati `32.44s`, Peak RAM `2,917 MB`), **`45/100`**, **`96` bulgu** (`7` Kritik, `89` Uyarı, `0` Bilgi), **`635.98 MB`** gerçek GPU sıkıştırılmış VRAM tasarrufu (`SARIF 51.8 KB`, `JUnit 33.6 KB`).
-  - **`Mobile_VR` (`-MaxAssets=0`):** `ExitCode=0`, commandlet süresi **`10.38s`** (duvar saati `27.41s`, Peak RAM `2,920 MB`), **`31/100`**, **`155` bulgu** (`90` Kritik, `65` Uyarı, `0` Bilgi), **`849.99 MB`** gerçek GPU sıkıştırılmış VRAM tasarrufu (`SARIF 82.8 KB`, `JUnit 53.7 KB`).
-  - **Öne Çıkan Gerçek Lyra Bulguları:** `SmokeSwirl_3_Flipbook_CHANNELPACK` (`8192×8192`, `85.33 MB` gerçek GPU VRAM), `T_FootStep_Decal` (`4096×2048` HDR, `85.33 MB`), `T_Quinn_01_N`/`T_Manny_01_N`/`T_Shotgun_N` (`4096×4096` BC5, `21.33 MB`), `B_CharacterSelection` (`110` zincirleme HardRef, **`512.13 MB`**, Derinlik `6`), `M_MannequinSmear` (`270` ifade), `M_UI_Base_HealthBar` (`320` ifade), `2× TMGS_NoMipmaps`, `2× UObjectRedirector`.
+  - **`PC_AAA` (`-MaxAssets=0`):** `ExitCode=0`, **`45/100`**, **`96` bulgu** (`7` Kritik, `89` Uyarı), **`635.98 MB`** gerçek GPU sıkıştırılmış VRAM tasarrufu.
+  - **`Mobile_VR` (`-MaxAssets=0`):** `ExitCode=0`, **`31/100`**, **`155` bulgu** (`90` Kritik, `65` Uyarı), **`849.99 MB`** gerçek GPU sıkıştırılmış VRAM tasarrufu.
+  - **Gerçek Lyra Min-Cut Etki Kanıtı (`2,840` paket `111 ms` içinde çözüldü):**
+    1. `B_Quinn -> SKM_Quinn`: tek kenarı SoftRef yapmak **`339.52 MB`** (`-69` paket) kurtarır.
+    2. `B_Manny -> SKM_Manny`: tek kenarı SoftRef yapmak **`287.58 MB`** (`-62` paket) kurtarır.
+    3. `WeaponAudioMacros -> B_Weapon`: tek kenarı SoftRef yapmak **`282.99 MB`** (`-89` paket) kurtarır.
+  - **Lyra Kurulum Durumu:** `LyraStarterGame\Plugins\Ombolix` (güncel `BuildPlugin` binary) + `LyraStarterGame\Plugins\OmbolixBackend` NTFS Junction hazır (4 sekmenin tamamı çalışır).
 
 ---
 
@@ -47,8 +51,13 @@
 
 - **Release `v1.0.0-rc5` (Gerçek GPU VRAM + Kalibre Skor + `-MaxAssets=0` Win64 Paketi):** `CHANGELOG.md` ve `docs/MEGAGRANTS_APPLICATION_PACK.md` `v1.0.0-rc5` olarak güncellendi; `Ombolix_v1.0.0-rc5_UE5.8_Win64.zip` (`18,515,329 B`, `INTEGRITY_GATE_PASSED=True`, `SECRET_SCAN_CLEAN=True`), Clean-Room `-Profile=Mobile_VR -MaxAssets=0` testi (`ExitCode=0`, `0` hata/uyarı, `6` rapor) doğrulandı; `v1.0.0-rc5` `Latest` olarak yayınlandı (`v1.0.0-rc4` `Pre-release`).
 
+- **Stüdyo Arayüzü + Min-Cut + 60-Kare Before/After + Sıfır-Limit Panel:**
+  - `SOmbolixPanel`: Prosedürel Obsidyen/Cyan (`#0B0E14` / `#00E5FF`) `FSlateRoundedBoxBrush` tema, 4 KPI kartı, `SWrapBox` taşmaz 4 sekme (`1. Denetim`, `2. Onarim & Min-Cut`, `3. Canli Profil`, `4. AI & Vision`), canlı `SProgressBar`, `SSearchBox` + 8 kategori filtresi + sanallaştırılmış `SListView` tablo, sıfır-değişiklik **Dry-Run Diff önizleme**, sınırsız `/Game` çözücüleri (eski 250/300 bug'ı giderildi) ve 60-kare Before/After GPU profili eklendi.
+  - `OmbolixReferenceGraph`: Elmas-yol korumalı `AnalyzeBestEdgeCuts` / `ComputeBestEdgeCutsForGraph` Min-Cut Etki Simülatörü eklendi (Lyra'da `111 ms`'de `WeaponAudioMacros -> B_Weapon: 282.99 MB (-89 paket)`, `B_Quinn -> SKM_Quinn: 339.52 MB (-69 paket)` yakalandı).
+  - Doğrulama: `Build.bat` (`0`), `33/33` `Ombolix.*` UE5 testi (`0 Failed`), `26/26` `pytest` (`0`), `RunUAT.bat BuildPlugin` (`0`), Lyra canlı Min-Cut + Backend Junction doğrulandı.
+
 ---
 
 ## 3. Sıradaki Tek Adım (Onay Bekliyor)
 
-- **`Ombolix v1.0.0-rc5`** GitHub'da `Latest` Release olarak yayınlandı. MegaGrants başvurusu öncesi kalan tek insan adımı: Unreal Editor'de Lyra üzerinde 3 sekmeli `SOmbolixPanel` ile canlı görsel doğrulama ve [DEMO_VIDEO_SCRIPT.md](file:///c:/Users/adems/Desktop/Ombolix_Proje/docs/DEMO_VIDEO_SCRIPT.md) ile 3 dakikalık demo video kaydı (`[PENDING: DEMO_VIDEO_URL]`).
+- Artık hem `OMBOLIX_DarkFantasy_Demo` hem `LyraStarterGame` içinde güncel 4 sekmeli Obsidyen/Cyan stüdyo arayüzü + `OmbolixBackend` hazır; şimdi Unreal Editor'de Lyra'yı açıp yeni 4 sekmeli arayüzü kendi gözünle canlı test et, gördüğün en ufak aksaklığı veya istediğin son rötuşu söyle, ardından bunu **`v1.0.0`** Release olarak paketleyelim.

@@ -213,6 +213,242 @@ TArray<FOmbolixRefChainReport> FOmbolixReferenceGraph::AnalyzeTopHeavyChains(int
 	return Reports;
 }
 
+TArray<FOmbolixRefEdgeCutRecommendation> FOmbolixReferenceGraph::ComputeBestEdgeCutsForGraph(
+	const TMap<FName, TArray<FName>>& Adjacency,
+	const TMap<FName, int64>& DiskBytes,
+	const TArray<FName>& Roots,
+	int32 TopN)
+{
+	auto GetSize = [&DiskBytes](FName Pkg) -> int64
+	{
+		if (const int64* Found = DiskBytes.Find(Pkg))
+		{
+			return FMath::Max<int64>(0, *Found);
+		}
+		return 0;
+	};
+
+	struct FRootReach
+	{
+		FName Root;
+		int64 TotalBytes = 0;
+		int32 ReachCount = 0;
+		TArray<TPair<FName, FName>> TreeEdges;
+	};
+
+	TArray<FRootReach> RootReaches;
+	RootReaches.Reserve(Roots.Num());
+
+	for (const FName& Root : Roots)
+	{
+		TSet<FName> Visited;
+		TArray<FName> Queue;
+		Visited.Add(Root);
+		Queue.Add(Root);
+
+		FRootReach Info;
+		Info.Root = Root;
+		Info.TotalBytes = GetSize(Root);
+
+		int32 Head = 0;
+		while (Head < Queue.Num())
+		{
+			const FName Curr = Queue[Head++];
+			if (const TArray<FName>* Deps = Adjacency.Find(Curr))
+			{
+				for (const FName& Next : *Deps)
+				{
+					if (Next != Curr && !Visited.Contains(Next))
+					{
+						Visited.Add(Next);
+						Queue.Add(Next);
+						Info.TotalBytes += GetSize(Next);
+						Info.TreeEdges.Emplace(Curr, Next);
+					}
+				}
+			}
+		}
+
+		Info.ReachCount = Visited.Num();
+		if (Info.TreeEdges.Num() > 0 && Info.TotalBytes > 0)
+		{
+			RootReaches.Add(MoveTemp(Info));
+		}
+	}
+
+	// Focus Min-Cut evaluation on top 25 heaviest roots for sub-second speed on AAA projects
+	RootReaches.Sort([](const FRootReach& A, const FRootReach& B)
+	{
+		return A.TotalBytes > B.TotalBytes;
+	});
+	const int32 MaxRootsToEvaluate = FMath::Min(25, RootReaches.Num());
+
+	TMap<FString, FOmbolixRefEdgeCutRecommendation> BestByEdgeKey;
+
+	for (int32 r = 0; r < MaxRootsToEvaluate; ++r)
+	{
+		const FRootReach& RootInfo = RootReaches[r];
+		FOmbolixRefEdgeCutRecommendation BestForRoot;
+		int64 BestReclaimedBytes = 0;
+
+		// Only spanning-tree edges can disconnect any node from Root (non-tree edges leave spanning tree intact).
+		for (const TPair<FName, FName>& Edge : RootInfo.TreeEdges)
+		{
+			const FName SkipFrom = Edge.Key;
+			const FName SkipTo = Edge.Value;
+
+			TSet<FName> CutVisited;
+			TArray<FName> CutQueue;
+			CutVisited.Add(RootInfo.Root);
+			CutQueue.Add(RootInfo.Root);
+			int64 CutBytes = GetSize(RootInfo.Root);
+
+			int32 Head = 0;
+			while (Head < CutQueue.Num())
+			{
+				const FName Curr = CutQueue[Head++];
+				if (const TArray<FName>* Deps = Adjacency.Find(Curr))
+				{
+					for (const FName& Next : *Deps)
+					{
+						if (Curr == SkipFrom && Next == SkipTo)
+						{
+							continue;
+						}
+						if (Next != Curr && !CutVisited.Contains(Next))
+						{
+							CutVisited.Add(Next);
+							CutQueue.Add(Next);
+							CutBytes += GetSize(Next);
+						}
+					}
+				}
+			}
+
+			const int64 ReclaimedBytes = FMath::Max<int64>(0, RootInfo.TotalBytes - CutBytes);
+			if (ReclaimedBytes > BestReclaimedBytes)
+			{
+				BestReclaimedBytes = ReclaimedBytes;
+				BestForRoot.RootPackage = RootInfo.Root;
+				BestForRoot.EdgeFromPackage = SkipFrom;
+				BestForRoot.EdgeToPackage = SkipTo;
+				BestForRoot.ReclaimableMB = static_cast<float>(static_cast<double>(ReclaimedBytes) / (1024.0 * 1024.0));
+				BestForRoot.ReclaimablePackageCount = FMath::Max(0, RootInfo.ReachCount - CutVisited.Num());
+				BestForRoot.RootTotalWeightMB = static_cast<float>(static_cast<double>(RootInfo.TotalBytes) / (1024.0 * 1024.0));
+			}
+		}
+
+		if (BestReclaimedBytes > 0)
+		{
+			const FString EdgeKey = BestForRoot.EdgeFromPackage.ToString() + TEXT("->") + BestForRoot.EdgeToPackage.ToString();
+			FOmbolixRefEdgeCutRecommendation* Existing = BestByEdgeKey.Find(EdgeKey);
+			if (!Existing || BestForRoot.ReclaimableMB > Existing->ReclaimableMB)
+			{
+				BestByEdgeKey.Add(EdgeKey, BestForRoot);
+			}
+		}
+	}
+
+	TArray<FOmbolixRefEdgeCutRecommendation> Results;
+	Results.Reserve(BestByEdgeKey.Num());
+	for (const TPair<FString, FOmbolixRefEdgeCutRecommendation>& Pair : BestByEdgeKey)
+	{
+		Results.Add(Pair.Value);
+	}
+
+	Results.Sort([](const FOmbolixRefEdgeCutRecommendation& A, const FOmbolixRefEdgeCutRecommendation& B)
+	{
+		if (!FMath::IsNearlyEqual(A.ReclaimableMB, B.ReclaimableMB, 0.01f))
+		{
+			return A.ReclaimableMB > B.ReclaimableMB;
+		}
+		return A.ReclaimablePackageCount > B.ReclaimablePackageCount;
+	});
+
+	if (TopN > 0 && Results.Num() > TopN)
+	{
+		Results.SetNum(TopN);
+	}
+
+	return Results;
+}
+
+TArray<FOmbolixRefEdgeCutRecommendation> FOmbolixReferenceGraph::AnalyzeBestEdgeCuts(int32 TopN, int32 MaxRootPackages)
+{
+	TArray<FOmbolixRefEdgeCutRecommendation> Results;
+	if (!IsInGameThread())
+	{
+		UE_LOG(LogOmbolix, Error, TEXT("AnalyzeBestEdgeCuts must run on the GameThread."));
+		return Results;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		UE_LOG(LogOmbolix, Warning, TEXT("ReferenceGraph::AnalyzeBestEdgeCuts: AssetRegistry is still loading."));
+		return Results;
+	}
+
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName("/Game"));
+	Filter.bRecursivePaths = true;
+
+	TArray<FAssetData> Assets;
+	AssetRegistry.GetAssets(Filter, Assets);
+
+	TArray<FName> UniqueRoots;
+	TSet<FName> SeenRoots;
+	const int32 RootLimit = (MaxRootPackages > 0) ? MaxRootPackages : Assets.Num();
+	for (const FAssetData& Asset : Assets)
+	{
+		if (!SeenRoots.Contains(Asset.PackageName))
+		{
+			SeenRoots.Add(Asset.PackageName);
+			UniqueRoots.Add(Asset.PackageName);
+			if (UniqueRoots.Num() >= RootLimit)
+			{
+				break;
+			}
+		}
+	}
+
+	TMap<FName, int64> DiskSizeCache;
+	TMap<FName, TArray<FName>> DepCache;
+	TSet<FName> Populated;
+	TArray<FName> WorkQueue;
+	WorkQueue.Reserve(UniqueRoots.Num());
+	for (const FName& Pkg : UniqueRoots)
+	{
+		if (!Populated.Contains(Pkg))
+		{
+			Populated.Add(Pkg);
+			WorkQueue.Add(Pkg);
+		}
+	}
+
+	int32 WorkHead = 0;
+	while (WorkHead < WorkQueue.Num())
+	{
+		const FName CurrPkg = WorkQueue[WorkHead++];
+		GetCachedPackageDiskBytes(CurrPkg, DiskSizeCache);
+		const TArray<FName> DepsCopy = GetCachedGameHardDeps(CurrPkg, AssetRegistry, DepCache);
+		for (const FName& Dep : DepsCopy)
+		{
+			if (!Populated.Contains(Dep))
+			{
+				Populated.Add(Dep);
+				WorkQueue.Add(Dep);
+			}
+		}
+	}
+
+	Results = ComputeBestEdgeCutsForGraph(DepCache, DiskSizeCache, UniqueRoots, TopN);
+	UE_LOG(LogOmbolix, Log, TEXT("ReferenceGraph Min-Cut analyzed %d roots -> %d high-impact edge recommendations."),
+		UniqueRoots.Num(), Results.Num());
+	return Results;
+}
+
 FString FOmbolixReferenceGraph::FormatChainPath(const TArray<FName>& Chain)
 {
 	TArray<FString> ShortNames;

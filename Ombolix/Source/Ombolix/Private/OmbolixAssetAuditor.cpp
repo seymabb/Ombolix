@@ -261,7 +261,8 @@ TArray<FOmbolixAuditFinding> FOmbolixAssetAuditor::AuditMaterials(int32 MaxMater
 FTSTicker::FDelegateHandle FOmbolixAssetAuditor::ScanProjectAssetsAsync(
 	FOnOmbolixAssetAuditComplete OnComplete,
 	int32 MaxAssetsToInspect,
-	int32 BatchSize)
+	int32 BatchSize,
+	FOnOmbolixAuditProgress OnProgress)
 {
 	check(IsInGameThread());
 
@@ -273,7 +274,7 @@ FTSTicker::FDelegateHandle FOmbolixAssetAuditor::ScanProjectAssetsAsync(
 		State->AssetsToScan.Num(), SafeBatch);
 
 	return FTSTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateLambda([State, SafeBatch, OnComplete](float DeltaTime) -> bool
+		FTickerDelegate::CreateLambda([State, SafeBatch, OnComplete, OnProgress](float DeltaTime) -> bool
 		{
 			const int32 Total = State->AssetsToScan.Num();
 			const int32 EndIdx = FMath::Min(State->CurrentIndex + SafeBatch, Total);
@@ -282,6 +283,8 @@ FTSTicker::FDelegateHandle FOmbolixAssetAuditor::ScanProjectAssetsAsync(
 			{
 				InspectSingleAsset(State->AssetsToScan[State->CurrentIndex], State->Findings);
 			}
+
+			OnProgress.ExecuteIfBound(State->CurrentIndex, Total);
 
 			if (State->CurrentIndex < Total)
 			{
@@ -700,6 +703,176 @@ int32 FOmbolixAssetAuditor::BatchFixTextureMipmapsByPaths(const TArray<FString>&
 		}
 	}
 	return BatchFixTextureMipmaps(Loaded);
+}
+
+FOmbolixDryRunSummary FOmbolixAssetAuditor::PreviewProjectNoMipmaps()
+{
+	FOmbolixDryRunSummary Summary;
+	if (!IsInGameThread())
+	{
+		return Summary;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		return Summary;
+	}
+
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName("/Game"));
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(UTexture2D::StaticClass()->GetClassPathName());
+
+	TArray<FAssetData> Assets;
+	AssetRegistry.GetAssets(Filter, Assets);
+
+	for (const FAssetData& Asset : Assets)
+	{
+		if (UTexture2D* Tex = Cast<UTexture2D>(Asset.GetAsset()))
+		{
+			if (Tex->LODGroup != TEXTUREGROUP_UI && Tex->MipGenSettings == TMGS_NoMipmaps)
+			{
+				++Summary.TargetCount;
+				if (Summary.SampleAssetNames.Num() < 8)
+				{
+					Summary.SampleAssetNames.Add(Tex->GetName());
+				}
+			}
+		}
+	}
+	return Summary;
+}
+
+FOmbolixDryRunSummary FOmbolixAssetAuditor::PreviewProjectOversizedTextures(int32 TargetMaxSize)
+{
+	FOmbolixDryRunSummary Summary;
+	if (!IsInGameThread())
+	{
+		return Summary;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		return Summary;
+	}
+
+	const int32 ClampedTarget = FMath::Clamp(TargetMaxSize, 256, 4096);
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName("/Game"));
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(UTexture2D::StaticClass()->GetClassPathName());
+
+	TArray<FAssetData> Assets;
+	AssetRegistry.GetAssets(Filter, Assets);
+
+	for (const FAssetData& Asset : Assets)
+	{
+		if (UTexture2D* Tex = Cast<UTexture2D>(Asset.GetAsset()))
+		{
+			const int32 OrigX = FMath::Max(Tex->GetSizeX(), Tex->Source.GetSizeX());
+			const int32 OrigY = FMath::Max(Tex->GetSizeY(), Tex->Source.GetSizeY());
+			const int32 OrigMax = FMath::Max(OrigX, OrigY);
+			const int32 OldEffMax = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
+			if (OrigMax > 0 && OldEffMax > ClampedTarget)
+			{
+				const float OldScale = static_cast<float>(OldEffMax) / static_cast<float>(OrigMax);
+				const float NewScale = static_cast<float>(ClampedTarget) / static_cast<float>(OrigMax);
+				const float OldMB = EstimateTextureMemoryMB(Tex, FMath::RoundToInt(OrigX * OldScale), FMath::RoundToInt(OrigY * OldScale));
+				const float NewMB = EstimateTextureMemoryMB(Tex, FMath::RoundToInt(OrigX * NewScale), FMath::RoundToInt(OrigY * NewScale));
+				Summary.EstimatedVramSavingsMB += FMath::Max(0.0f, OldMB - NewMB);
+				++Summary.TargetCount;
+				if (Summary.SampleAssetNames.Num() < 8)
+				{
+					Summary.SampleAssetNames.Add(FString::Printf(TEXT("%s (%dpx -> %dpx)"), *Tex->GetName(), OldEffMax, ClampedTarget));
+				}
+			}
+		}
+	}
+	return Summary;
+}
+
+int32 FOmbolixAssetAuditor::FixAllProjectNoMipmaps()
+{
+	if (!IsInGameThread())
+	{
+		return 0;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		return 0;
+	}
+
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName("/Game"));
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(UTexture2D::StaticClass()->GetClassPathName());
+
+	TArray<FAssetData> Assets;
+	AssetRegistry.GetAssets(Filter, Assets);
+
+	TArray<UTexture2D*> Targets;
+	for (const FAssetData& Asset : Assets)
+	{
+		if (UTexture2D* Tex = Cast<UTexture2D>(Asset.GetAsset()))
+		{
+			if (Tex->LODGroup != TEXTUREGROUP_UI && Tex->MipGenSettings == TMGS_NoMipmaps)
+			{
+				Targets.Add(Tex);
+			}
+		}
+	}
+
+	return BatchFixTextureMipmaps(Targets);
+}
+
+FOmbolixBatchOptimizeResult FOmbolixAssetAuditor::BatchOptimizeAllProjectTextures(int32 TargetMaxSize)
+{
+	FOmbolixBatchOptimizeResult Res;
+	if (!IsInGameThread())
+	{
+		Res.Message = TEXT("BatchOptimizeAllProjectTextures yalnizca GameThread uzerinde calistirilabilir.");
+		return Res;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		Res.Message = TEXT("AssetRegistry hala yukleniyor, birkac saniye sonra tekrar deneyin.");
+		return Res;
+	}
+
+	const int32 ClampedTarget = FMath::Clamp(TargetMaxSize, 256, 4096);
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName("/Game"));
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(UTexture2D::StaticClass()->GetClassPathName());
+
+	TArray<FAssetData> Assets;
+	AssetRegistry.GetAssets(Filter, Assets);
+
+	TArray<UTexture2D*> Targets;
+	for (const FAssetData& Asset : Assets)
+	{
+		if (UTexture2D* Tex = Cast<UTexture2D>(Asset.GetAsset()))
+		{
+			const int32 OrigMax = FMath::Max(FMath::Max(Tex->GetSizeX(), Tex->GetSizeY()), FMath::Max(Tex->Source.GetSizeX(), Tex->Source.GetSizeY()));
+			const int32 OldEffMax = (Tex->MaxTextureSize > 0) ? FMath::Min(OrigMax, Tex->MaxTextureSize) : OrigMax;
+			if (OrigMax > 0 && OldEffMax > ClampedTarget)
+			{
+				Targets.Add(Tex);
+			}
+		}
+	}
+
+	return BatchOptimizeTextureObjects(Targets, ClampedTarget);
 }
 
 FOmbolixTextureOptimizeResult FOmbolixAssetAuditor::EnableNaniteForStaticMesh(const FString& AssetPath)

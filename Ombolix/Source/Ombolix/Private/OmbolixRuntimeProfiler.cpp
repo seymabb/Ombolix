@@ -63,6 +63,61 @@ FOmbolixFrameSample FOmbolixRuntimeProfiler::CaptureCurrentFrameSample()
 	return Sample;
 }
 
+FTSTicker::FDelegateHandle FOmbolixRuntimeProfiler::CaptureMultiFrameAsync(
+	int32 SampleCount,
+	FOnOmbolixProfileComplete OnComplete,
+	FOnOmbolixProfileProgress OnProgress)
+{
+	check(IsInGameThread());
+
+	const int32 TargetCount = FMath::Clamp(SampleCount, 1, 600);
+	TSharedRef<TArray<FOmbolixFrameSample>> Samples = MakeShared<TArray<FOmbolixFrameSample>>();
+	Samples->Reserve(TargetCount);
+
+	return FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([Samples, TargetCount, OnComplete, OnProgress](float DeltaTime) -> bool
+		{
+			Samples->Add(CaptureCurrentFrameSample());
+			OnProgress.ExecuteIfBound(Samples->Num(), TargetCount);
+
+			if (Samples->Num() < TargetCount)
+			{
+				return true;
+			}
+
+			const FOmbolixProfileSummary Summary = AnalyzeSamples(*Samples);
+			UE_LOG(LogOmbolix, Log, TEXT("Captured %d-frame profile: AvgFPS=%.1f Avg=%.2fms P95=%.2fms Spikes=%d Bottleneck=%s"),
+				Summary.SampleCount, Summary.AvgFps, Summary.AvgFrameMs, Summary.P95FrameMs, Summary.SpikeCount, *Summary.BottleneckType);
+			OnComplete.ExecuteIfBound(Summary);
+			return false;
+		}),
+		0.0f
+	);
+}
+
+void FOmbolixRuntimeProfiler::CancelCapture(FTSTicker::FDelegateHandle& InOutHandle)
+{
+	if (InOutHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(InOutHandle);
+		InOutHandle.Reset();
+	}
+}
+
+FOmbolixProfileDelta FOmbolixRuntimeProfiler::CompareProfiles(
+	const FOmbolixProfileSummary& Before,
+	const FOmbolixProfileSummary& After)
+{
+	FOmbolixProfileDelta Delta;
+	Delta.Before = Before;
+	Delta.After = After;
+	Delta.FpsDelta = After.AvgFps - Before.AvgFps;
+	Delta.AvgFrameMsDelta = After.AvgFrameMs - Before.AvgFrameMs;
+	Delta.P95FrameMsDelta = After.P95FrameMs - Before.P95FrameMs;
+	Delta.SpikeDelta = After.SpikeCount - Before.SpikeCount;
+	return Delta;
+}
+
 FOmbolixProfileSummary FOmbolixRuntimeProfiler::AnalyzeSamples(const TArray<FOmbolixFrameSample>& Samples)
 {
 	FOmbolixProfileSummary Summary;

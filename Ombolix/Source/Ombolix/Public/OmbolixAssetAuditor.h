@@ -40,7 +40,15 @@ struct FOmbolixBatchOptimizeResult
 	FString Message;
 };
 
+struct FOmbolixDryRunSummary
+{
+	int32 TargetCount = 0;
+	float EstimatedVramSavingsMB = 0.0f;
+	TArray<FString> SampleAssetNames;
+};
+
 DECLARE_DELEGATE_OneParam(FOnOmbolixAssetAuditComplete, const TArray<FOmbolixAuditFinding>& /*Findings*/);
+DECLARE_DELEGATE_TwoParams(FOnOmbolixAuditProgress, int32 /*Processed*/, int32 /*Total*/);
 
 class UTexture2D;
 class UMaterial;
@@ -54,11 +62,12 @@ public:
 	/** Controlled synchronous UMaterial shader/expression cost audit under /Game. */
 	static TArray<FOmbolixAuditFinding> AuditMaterials(int32 MaxMaterialsToInspect = 200);
 
-	/** Time-sliced async audit on GameThread via FTSTicker (safe for Slate UI without freezing editor). */
+	/** Time-sliced async audit on GameThread via FTSTicker (MaxAssetsToInspect = 0 scans all /Game assets). */
 	static FTSTicker::FDelegateHandle ScanProjectAssetsAsync(
 		FOnOmbolixAssetAuditComplete OnComplete,
 		int32 MaxAssetsToInspect = 300,
-		int32 BatchSize = 16
+		int32 BatchSize = 16,
+		FOnOmbolixAuditProgress OnProgress = FOnOmbolixAuditProgress()
 	);
 
 	static void CancelAudit(FTSTicker::FDelegateHandle& InOutHandle);
@@ -86,6 +95,18 @@ public:
 
 	/** Asset-path wrapper for BatchFixTextureMipmaps. */
 	static int32 BatchFixTextureMipmapsByPaths(const TArray<FString>& AssetPaths);
+
+	/** Zero-cap read-only dry-run preview of all /Game world textures with TMGS_NoMipmaps. */
+	static FOmbolixDryRunSummary PreviewProjectNoMipmaps();
+
+	/** Zero-cap read-only dry-run preview of all /Game textures exceeding TargetMaxSize. */
+	static FOmbolixDryRunSummary PreviewProjectOversizedTextures(int32 TargetMaxSize);
+
+	/** Zero-cap single-FScopedTransaction fix for all /Game non-UI TMGS_NoMipmaps textures. */
+	static int32 FixAllProjectNoMipmaps();
+
+	/** Zero-cap single-FScopedTransaction batch optimize for all /Game textures exceeding TargetMaxSize. */
+	static FOmbolixBatchOptimizeResult BatchOptimizeAllProjectTextures(int32 TargetMaxSize);
 
 	/** Enables Nanite on a StaticMesh inside an FScopedTransaction + Modify() + Build(). */
 	static FOmbolixTextureOptimizeResult EnableNaniteForStaticMesh(const FString& AssetPath);

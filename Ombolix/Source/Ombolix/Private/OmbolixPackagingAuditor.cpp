@@ -255,3 +255,91 @@ int32 FOmbolixPackagingAuditor::FixComplexCollisionToDefaultForMeshes(const TArr
 	}
 	return FixComplexCollisionToDefault(Setups);
 }
+
+FOmbolixDryRunSummary FOmbolixPackagingAuditor::PreviewProjectComplexCollisions()
+{
+	FOmbolixDryRunSummary Summary;
+	if (!IsInGameThread())
+	{
+		return Summary;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		return Summary;
+	}
+
+	const FOmbolixAuditRules& Rules = FOmbolixRulesConfig::GetActiveRules();
+	FARFilter MeshFilter;
+	MeshFilter.PackagePaths.Add(FName("/Game"));
+	MeshFilter.bRecursivePaths = true;
+	MeshFilter.ClassPaths.Add(UStaticMesh::StaticClass()->GetClassPathName());
+
+	TArray<FAssetData> Meshes;
+	AssetRegistry.GetAssets(MeshFilter, Meshes);
+	for (const FAssetData& Asset : Meshes)
+	{
+		UStaticMesh* Mesh = Cast<UStaticMesh>(Asset.GetAsset());
+		if (!IsValid(Mesh) || !IsValid(Mesh->GetBodySetup()))
+		{
+			continue;
+		}
+		const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+		const int32 Tris = (RenderData && RenderData->LODResources.Num() > 0) ? RenderData->LODResources[0].GetNumTriangles() : 0;
+		if (Mesh->GetBodySetup()->CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple &&
+			Tris > Rules.HighPolyComplexCollisionTris)
+		{
+			++Summary.TargetCount;
+			if (Summary.SampleAssetNames.Num() < 8)
+			{
+				Summary.SampleAssetNames.Add(FString::Printf(TEXT("%s (%d tris)"), *Mesh->GetName(), Tris));
+			}
+		}
+	}
+	return Summary;
+}
+
+int32 FOmbolixPackagingAuditor::FixAllProjectComplexCollisions()
+{
+	if (!IsInGameThread())
+	{
+		return 0;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		return 0;
+	}
+
+	const FOmbolixAuditRules& Rules = FOmbolixRulesConfig::GetActiveRules();
+	FARFilter MeshFilter;
+	MeshFilter.PackagePaths.Add(FName("/Game"));
+	MeshFilter.bRecursivePaths = true;
+	MeshFilter.ClassPaths.Add(UStaticMesh::StaticClass()->GetClassPathName());
+
+	TArray<FAssetData> Meshes;
+	AssetRegistry.GetAssets(MeshFilter, Meshes);
+
+	TArray<UStaticMesh*> Targets;
+	for (const FAssetData& Asset : Meshes)
+	{
+		UStaticMesh* Mesh = Cast<UStaticMesh>(Asset.GetAsset());
+		if (!IsValid(Mesh) || !IsValid(Mesh->GetBodySetup()))
+		{
+			continue;
+		}
+		const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+		const int32 Tris = (RenderData && RenderData->LODResources.Num() > 0) ? RenderData->LODResources[0].GetNumTriangles() : 0;
+		if (Mesh->GetBodySetup()->CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple &&
+			Tris > Rules.HighPolyComplexCollisionTris)
+		{
+			Targets.Add(Mesh);
+		}
+	}
+
+	return FixComplexCollisionToDefaultForMeshes(Targets);
+}

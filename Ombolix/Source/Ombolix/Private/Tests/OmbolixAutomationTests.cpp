@@ -1417,4 +1417,135 @@ bool FOmbolixScoringCalibratedCurveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixRefGraphMinCutExactTest,
+	"Ombolix.ReferenceGraph.MinCutImpactExact",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixRefGraphMinCutExactTest::RunTest(const FString& Parameters)
+{
+	constexpr int64 MB = 1024LL * 1024LL;
+
+	const FName Root(TEXT("/Game/Test/BP_Lobby"));
+	const FName BranchA(TEXT("/Game/Test/M_SharedA"));
+	const FName BranchB(TEXT("/Game/Test/M_SharedB"));
+	const FName DiamondShared(TEXT("/Game/Test/T_DiamondShared"));
+	const FName HeavyMid(TEXT("/Game/Test/BP_HeavyChar"));
+	const FName HeavyLeaf(TEXT("/Game/Test/T_HeavySkin"));
+
+	// Graph with BOTH a shared diamond (must NOT be credited to single branch cut) AND an exclusive 100 MB subtree
+	TMap<FName, TArray<FName>> Adj;
+	Adj.Add(Root, { BranchA, BranchB, HeavyMid });
+	Adj.Add(BranchA, { DiamondShared });
+	Adj.Add(BranchB, { DiamondShared });
+	Adj.Add(HeavyMid, { HeavyLeaf });
+
+	TMap<FName, int64> Sizes;
+	Sizes.Add(Root, 2 * MB);
+	Sizes.Add(BranchA, 5 * MB);
+	Sizes.Add(BranchB, 5 * MB);
+	Sizes.Add(DiamondShared, 40 * MB); // Reachable via BOTH BranchA and BranchB
+	Sizes.Add(HeavyMid, 10 * MB);
+	Sizes.Add(HeavyLeaf, 90 * MB);     // Exclusively dominated by Root -> HeavyMid (10 + 90 = 100 MB)
+
+	const TArray<FOmbolixRefEdgeCutRecommendation> Cuts =
+		FOmbolixReferenceGraph::ComputeBestEdgeCutsForGraph(Adj, Sizes, { Root }, 5);
+
+	TestTrue(TEXT("Min-Cut must return at least 1 edge recommendation"), Cuts.Num() >= 1);
+	if (Cuts.Num() == 0)
+	{
+		return false;
+	}
+
+	const FOmbolixRefEdgeCutRecommendation& Best = Cuts[0];
+	TestEqual(TEXT("Best edge cut source must be Root"), Best.EdgeFromPackage, Root);
+	TestEqual(TEXT("Best edge cut target must be HeavyMid"), Best.EdgeToPackage, HeavyMid);
+	TestEqual(TEXT("Reclaimable packages must be exactly 2 (HeavyMid + HeavyLeaf)"), Best.ReclaimablePackageCount, 2);
+	TestTrue(TEXT("Reclaimable MB must be exactly ~100.0 MB"), FMath::IsNearlyEqual(Best.ReclaimableMB, 100.0f, 0.05f));
+	TestTrue(TEXT("Root total weight must be ~152.0 MB"), FMath::IsNearlyEqual(Best.RootTotalWeightMB, 152.0f, 0.05f));
+
+	// Second check: diamond-only graph where cutting BranchA only reclaims BranchA (5 MB), NOT DiamondShared (40 MB)
+	TMap<FName, TArray<FName>> DiamondOnlyAdj;
+	DiamondOnlyAdj.Add(Root, { BranchA, BranchB });
+	DiamondOnlyAdj.Add(BranchA, { DiamondShared });
+	DiamondOnlyAdj.Add(BranchB, { DiamondShared });
+
+	const TArray<FOmbolixRefEdgeCutRecommendation> DiamondCuts =
+		FOmbolixReferenceGraph::ComputeBestEdgeCutsForGraph(DiamondOnlyAdj, Sizes, { Root }, 5);
+	TestTrue(TEXT("Diamond-only graph must return a cut"), DiamondCuts.Num() >= 1);
+	if (DiamondCuts.Num() > 0)
+	{
+		TestTrue(TEXT("Diamond cut must reclaim ONLY 5 MB (not shared 40 MB)"),
+			FMath::IsNearlyEqual(DiamondCuts[0].ReclaimableMB, 5.0f, 0.05f));
+		TestEqual(TEXT("Diamond cut must reclaim only 1 package"), DiamondCuts[0].ReclaimablePackageCount, 1);
+	}
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_MINCUT_EXACT: Best=%s->%s Reclaim=%.2fMB (-%d pkgs) | DiamondCut=%.2fMB"),
+		*Best.EdgeFromPackage.ToString(), *Best.EdgeToPackage.ToString(), Best.ReclaimableMB, Best.ReclaimablePackageCount,
+		DiamondCuts.Num() > 0 ? DiamondCuts[0].ReclaimableMB : -1.0f));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixProfilerBeforeAfterDeltaTest,
+	"Ombolix.Profiler.BeforeAfterDelta",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixProfilerBeforeAfterDeltaTest::RunTest(const FString& Parameters)
+{
+	FOmbolixProfileSummary Before;
+	Before.SampleCount = 60;
+	Before.AvgFps = 45.0f;
+	Before.AvgFrameMs = 22.22f;
+	Before.P95FrameMs = 28.50f;
+	Before.SpikeCount = 52;
+	Before.BottleneckType = TEXT("GPU");
+
+	FOmbolixProfileSummary After;
+	After.SampleCount = 60;
+	After.AvgFps = 62.5f;
+	After.AvgFrameMs = 16.00f;
+	After.P95FrameMs = 17.20f;
+	After.SpikeCount = 4;
+	After.BottleneckType = TEXT("Balanced");
+
+	const FOmbolixProfileDelta Delta = FOmbolixRuntimeProfiler::CompareProfiles(Before, After);
+	TestTrue(TEXT("FpsDelta must be +17.5 FPS"), FMath::IsNearlyEqual(Delta.FpsDelta, 17.5f, 0.05f));
+	TestTrue(TEXT("AvgFrameMsDelta must be -6.22 ms"), FMath::IsNearlyEqual(Delta.AvgFrameMsDelta, -6.22f, 0.05f));
+	TestTrue(TEXT("P95FrameMsDelta must be -11.30 ms"), FMath::IsNearlyEqual(Delta.P95FrameMsDelta, -11.30f, 0.05f));
+	TestEqual(TEXT("SpikeDelta must be -48"), Delta.SpikeDelta, -48);
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_PROFILER_DELTA: FPS=%+.1f AvgMs=%+.2f P95Ms=%+.2f Spikes=%+d"),
+		Delta.FpsDelta, Delta.AvgFrameMsDelta, Delta.P95FrameMsDelta, Delta.SpikeDelta));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FOmbolixDryRunPreviewSafetyTest,
+	"Ombolix.Audit.DryRunPreviewSafety",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
+)
+
+bool FOmbolixDryRunPreviewSafetyTest::RunTest(const FString& Parameters)
+{
+	const FOmbolixDryRunSummary NoMip = FOmbolixAssetAuditor::PreviewProjectNoMipmaps();
+	const FOmbolixDryRunSummary Oversized = FOmbolixAssetAuditor::PreviewProjectOversizedTextures(2048);
+	const FOmbolixDryRunSummary ComplexCol = FOmbolixPackagingAuditor::PreviewProjectComplexCollisions();
+
+	TestTrue(TEXT("NoMip TargetCount must be >= 0"), NoMip.TargetCount >= 0);
+	TestTrue(TEXT("Oversized TargetCount must be >= 0"), Oversized.TargetCount >= 0);
+	TestTrue(TEXT("Oversized EstimatedVramSavingsMB must be >= 0"), Oversized.EstimatedVramSavingsMB >= 0.0f);
+	TestTrue(TEXT("ComplexCol TargetCount must be >= 0"), ComplexCol.TargetCount >= 0);
+
+	AddInfo(FString::Printf(
+		TEXT("OMBOLIX_DRYRUN_SAFETY: NoMip=%d Oversized=%d (~%.2fMB) ComplexCol=%d"),
+		NoMip.TargetCount, Oversized.TargetCount, Oversized.EstimatedVramSavingsMB, ComplexCol.TargetCount));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

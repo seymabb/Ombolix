@@ -52,4 +52,10 @@ public:
 
 	/** StaticMesh wrapper for FixComplexCollisionToDefault. */
 	static int32 FixComplexCollisionToDefaultForMeshes(const TArray<UStaticMesh*>& Meshes);
+
+	/** Zero-cap read-only dry-run preview of all /Game high-poly CTF_UseComplexAsSimple StaticMeshes. */
+	static FOmbolixDryRunSummary PreviewProjectComplexCollisions();
+
+	/** Zero-cap single-FScopedTransaction fix for all /Game high-poly CTF_UseComplexAsSimple StaticMeshes. */
+	static int32 FixAllProjectComplexCollisions();
 };

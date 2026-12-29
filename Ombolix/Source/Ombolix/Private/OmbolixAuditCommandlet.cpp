@@ -102,9 +102,21 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 	const TArray<FOmbolixAuditFinding> PackagingFindings = FOmbolixPackagingAuditor::ScanProjectPackaging(PackagingLimit);
 	Combined.Append(PackagingFindings);
 
-	// 3. Deep Transitive Reference Memory Graph
+	// 3. Deep Transitive Reference Memory Graph + Min-Cut Edge Impact Analysis
 	const TArray<FOmbolixRefChainReport> HeavyChains = FOmbolixReferenceGraph::AnalyzeTopHeavyChains(10, RefGraphLimit);
 	Combined.Append(FOmbolixReferenceGraph::ConvertToAuditFindings(HeavyChains));
+	const TArray<FOmbolixRefEdgeCutRecommendation> MinCuts = FOmbolixReferenceGraph::AnalyzeBestEdgeCuts(10, RefGraphLimit);
+	for (int32 i = 0; i < FMath::Min(3, MinCuts.Num()); ++i)
+	{
+		const FOmbolixRefEdgeCutRecommendation& Cut = MinCuts[i];
+		UE_LOG(LogOmbolix, Display, TEXT("OMBOLIX_CI_MINCUT_%d: Cut %s -> %s (Root=%s) saves %.2f MB (-%d packages)"),
+			i + 1,
+			*Cut.EdgeFromPackage.ToString(),
+			*Cut.EdgeToPackage.ToString(),
+			*Cut.RootPackage.ToString(),
+			Cut.ReclaimableMB,
+			Cut.ReclaimablePackageCount);
+	}
 
 	Combined.Sort([](const FOmbolixAuditFinding& A, const FOmbolixAuditFinding& B)
 	{
@@ -157,6 +169,20 @@ int32 UOmbolixAuditCommandlet::Main(const FString& Params)
 		FindingsArray.Add(MakeShared<FJsonValueObject>(Item));
 	}
 	Root->SetArrayField(TEXT("findings"), FindingsArray);
+
+	TArray<TSharedPtr<FJsonValue>> MinCutArray;
+	for (const FOmbolixRefEdgeCutRecommendation& Cut : MinCuts)
+	{
+		TSharedRef<FJsonObject> CutObj = MakeShared<FJsonObject>();
+		CutObj->SetStringField(TEXT("root_package"), Cut.RootPackage.ToString());
+		CutObj->SetStringField(TEXT("edge_from"), Cut.EdgeFromPackage.ToString());
+		CutObj->SetStringField(TEXT("edge_to"), Cut.EdgeToPackage.ToString());
+		CutObj->SetNumberField(TEXT("reclaimable_mb"), Cut.ReclaimableMB);
+		CutObj->SetNumberField(TEXT("reclaimable_packages"), Cut.ReclaimablePackageCount);
+		CutObj->SetNumberField(TEXT("root_total_weight_mb"), Cut.RootTotalWeightMB);
+		MinCutArray.Add(MakeShared<FJsonValueObject>(CutObj));
+	}
+	Root->SetArrayField(TEXT("min_cut_recommendations"), MinCutArray);
 
 	FString JsonOutput;
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonOutput);
